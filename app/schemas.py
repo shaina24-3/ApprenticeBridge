@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Optional
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
 
 class RegisterRequest(BaseModel):
@@ -61,12 +62,42 @@ class AssessmentCreate(BaseModel):
     skill_id: int
     title: str
     description: str | None = None
-    difficulty: str = "medium"   # easy | medium | hard
+    difficulty: str = "medium"
     status: str = "approved"
     questions: list[dict] = Field(default_factory=list)
+    is_private: bool = False
+    listing_id: int | None = None
+    duration_minutes: int = Field(default=30, ge=5, le=180)
+    max_attempts: int = Field(default=3, ge=1, le=5)
+
+class AssessmentAssign(BaseModel):
+    candidate_ids: list[int]
+    deadline: datetime | None = None
+
+class AssessmentStart(BaseModel):
+    """Candidate confirms they are starting — returns attempt_id + saved answers."""
+    pass
+
+class AssessmentSaveAnswers(BaseModel):
+    answers: dict[int, str]
+    attempt_id: int | None = None
+
+class AssessmentViolationReport(BaseModel):
+    attempt_id: int
+    violation_type: str    # tab_switch | blur | fullscreen_exit
+    violation_level: int   # 1 | 2 | 3
+    details: str | None = None
 
 class AssessmentSubmit(BaseModel):
     answers: dict[int, str]
+    attempt_id: int | None = None
+    auto_submitted: bool = False
+    violation_count: int = 0
+    time_taken_seconds: int | None = None
+
+class AssessmentReview(BaseModel):
+    verdict: str           # approved | rejected
+    grant_extra_attempt: bool = False
 
 class EvidenceReview(BaseModel):
     status: str
@@ -96,3 +127,35 @@ class NotificationOut(BaseModel):
     message: str
     is_read: bool
     created_at: datetime
+
+# ─── Viva schemas ────────────────────────────────────────────────────────────
+
+class VivaShortlistCreate(BaseModel):
+    candidate_id: int
+    listing_id: int
+    notes: Optional[str] = None
+
+class VivaScheduleCreate(BaseModel):
+    shortlist_id: int
+    scheduled_at: Optional[str] = None  # ISO datetime string
+
+class VivaMonitoringEventCreate(BaseModel):
+    session_id: int
+    event_type: str
+    severity: int = 1
+    details: Optional[str] = None
+
+class VivaReportCreate(BaseModel):
+    session_id: int
+    technical_rating: Optional[int] = None
+    communication_rating: Optional[int] = None
+    problem_solving_rating: Optional[int] = None
+    employer_feedback: Optional[str] = None
+    final_decision: Optional[str] = None  # selected | rejected | hold
+
+class VivaReportUpdate(BaseModel):
+    technical_rating: Optional[int] = None
+    communication_rating: Optional[int] = None
+    problem_solving_rating: Optional[int] = None
+    employer_feedback: Optional[str] = None
+    final_decision: Optional[str] = None

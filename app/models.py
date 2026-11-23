@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Optional
 from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from app.database import Base
@@ -130,32 +131,76 @@ class Assessment(Base):
     skill_id: Mapped[int] = mapped_column(ForeignKey("skills.id"), nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
-    difficulty: Mapped[str] = mapped_column(String(20), default="medium", nullable=False)  # easy|medium|hard
+    difficulty: Mapped[str] = mapped_column(String(20), default="medium", nullable=False)
     status: Mapped[str] = mapped_column(String(30), default="approved", nullable=False)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    is_private: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    listing_id: Mapped[int | None] = mapped_column(ForeignKey("apprenticeships.id", ondelete="SET NULL"), nullable=True)
+    duration_minutes: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
 
-class AssessmentQuestion(Base):
-    __tablename__ = "assessment_questions"
+class AssessmentAssignment(Base):
+    """Links a private assessment to a specific candidate (assigned by employer)."""
+    __tablename__ = "assessment_assignments"
     id: Mapped[int] = mapped_column(primary_key=True)
     assessment_id: Mapped[int] = mapped_column(ForeignKey("assessments.id", ondelete="CASCADE"), nullable=False)
-    question_type: Mapped[str] = mapped_column(String(20), default="mcq", nullable=False)  # mcq|short|theory
-    question: Mapped[str] = mapped_column(Text, nullable=False)
-    option_a: Mapped[str | None] = mapped_column(Text)
-    option_b: Mapped[str | None] = mapped_column(Text)
-    option_c: Mapped[str | None] = mapped_column(Text)
-    option_d: Mapped[str | None] = mapped_column(Text)
-    correct_option: Mapped[str | None] = mapped_column(String(1))  # A/B/C/D for MCQ; None for others
-    model_answer: Mapped[str | None] = mapped_column(Text)  # expected answer for short/theory
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    assigned_by: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    deadline: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    assigned_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    extra_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    __table_args__ = (UniqueConstraint("assessment_id", "candidate_id", name="uq_assessment_assignment"),)
 
 class AssessmentAttempt(Base):
     __tablename__ = "assessment_attempts"
     id: Mapped[int] = mapped_column(primary_key=True)
     assessment_id: Mapped[int] = mapped_column(ForeignKey("assessments.id"), nullable=False)
     candidate_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    attempt_number: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    completed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    time_taken_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     score: Mapped[float] = mapped_column(Float, nullable=False)
     level: Mapped[str] = mapped_column(String(50), nullable=False)
-    completed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    violation_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    is_flagged: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    flagged_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    auto_submitted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    answers_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    employer_reviewed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    employer_verdict: Mapped[str | None] = mapped_column(String(20), nullable=True)  # approved | rejected
+
+class AssessmentQuestion(Base):
+    __tablename__ = "assessment_questions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    assessment_id: Mapped[int] = mapped_column(ForeignKey("assessments.id", ondelete="CASCADE"), nullable=False)
+    question_type: Mapped[str] = mapped_column(String(20), default="mcq", nullable=False)
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    option_a: Mapped[str | None] = mapped_column(Text)
+    option_b: Mapped[str | None] = mapped_column(Text)
+    option_c: Mapped[str | None] = mapped_column(Text)
+    option_d: Mapped[str | None] = mapped_column(Text)
+    correct_option: Mapped[str | None] = mapped_column(String(1))
+    model_answer: Mapped[str | None] = mapped_column(Text)
+
+class AssessmentViolation(Base):
+    __tablename__ = "assessment_violations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    attempt_id: Mapped[int] = mapped_column(ForeignKey("assessment_attempts.id", ondelete="CASCADE"), nullable=False)
+    violation_type: Mapped[str] = mapped_column(String(60), nullable=False)
+    violation_level: Mapped[int] = mapped_column(Integer, nullable=False)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    details: Mapped[str | None] = mapped_column(Text, nullable=True)
+class AssessmentSavedAnswers(Base):
+    """Periodic answer saves — survives browser crash / network drop."""
+    __tablename__ = "assessment_saved_answers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    assessment_id: Mapped[int] = mapped_column(ForeignKey("assessments.id", ondelete="CASCADE"), nullable=False)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    answers_json: Mapped[str] = mapped_column(Text, nullable=False)
+    saved_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    __table_args__ = (UniqueConstraint("assessment_id", "candidate_id", name="uq_saved_answers"),)
 
 class Evidence(Base):
     __tablename__ = "evidence"
@@ -209,3 +254,70 @@ class AuditLog(Base):
     entity_id: Mapped[int | None] = mapped_column(Integer)
     details: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+
+# ─── Viva / Live Interview ────────────────────────────────────────────────────
+
+class VivaShortlist(Base):
+    """Employer-shortlisted candidates for Round 2 viva."""
+    __tablename__ = "viva_shortlists"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    listing_id: Mapped[int] = mapped_column(ForeignKey("apprenticeships.id", ondelete="CASCADE"))
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    employer_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    shortlisted_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    __table_args__ = (UniqueConstraint("listing_id", "candidate_id", name="uq_viva_shortlist"),)
+
+class VivaSession(Base):
+    """A scheduled/active/completed viva interview session."""
+    __tablename__ = "viva_sessions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    shortlist_id: Mapped[int] = mapped_column(ForeignKey("viva_shortlists.id", ondelete="CASCADE"))
+    listing_id: Mapped[int] = mapped_column(ForeignKey("apprenticeships.id", ondelete="CASCADE"))
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    employer_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    scheduled_at: Mapped[Optional[datetime]] = mapped_column(nullable=True)
+    started_at: Mapped[Optional[datetime]] = mapped_column(nullable=True)
+    ended_at: Mapped[Optional[datetime]] = mapped_column(nullable=True)
+    # Status: scheduled | active | completed | cancelled
+    status: Mapped[str] = mapped_column(String(32), default="scheduled")
+    duration_seconds: Mapped[Optional[int]] = mapped_column(nullable=True)
+    # Monitoring summary counts
+    gaze_anomaly_count: Mapped[int] = mapped_column(default=0)
+    face_missing_count: Mapped[int] = mapped_column(default=0)
+    multi_face_count: Mapped[int] = mapped_column(default=0)
+    screen_share_interruptions: Mapped[int] = mapped_column(default=0)
+    warning_count: Mapped[int] = mapped_column(default=0)
+    is_flagged: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+
+class VivaMonitoringEvent(Base):
+    """Individual monitoring events recorded during a viva session."""
+    __tablename__ = "viva_monitoring_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("viva_sessions.id", ondelete="CASCADE"))
+    # event_type: gaze_anomaly | face_missing | multi_face | screen_share_stopped | warning_issued
+    event_type: Mapped[str] = mapped_column(String(64))
+    severity: Mapped[int] = mapped_column(default=1)  # 1=info, 2=warning, 3=critical
+    details: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    recorded_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+
+class VivaReport(Base):
+    """Post-interview evaluation report generated by employer."""
+    __tablename__ = "viva_reports"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("viva_sessions.id", ondelete="CASCADE"), unique=True)
+    listing_id: Mapped[int] = mapped_column(ForeignKey("apprenticeships.id", ondelete="CASCADE"))
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    employer_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # Ratings 1-5
+    technical_rating: Mapped[Optional[int]] = mapped_column(nullable=True)
+    communication_rating: Mapped[Optional[int]] = mapped_column(nullable=True)
+    problem_solving_rating: Mapped[Optional[int]] = mapped_column(nullable=True)
+    # Text fields
+    employer_feedback: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    ai_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Decision: selected | rejected | hold
+    final_decision: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=datetime.utcnow, onupdate=datetime.utcnow)
