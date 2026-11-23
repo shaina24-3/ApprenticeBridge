@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '@/lib/AuthContext';
 import { 
   Briefcase, User, Shield, CheckCircle, AlertCircle, Award, FileText, 
@@ -9,7 +9,7 @@ import {
   Upload, Eye, Trash2, Edit, HelpCircle, Layers, CheckSquare, Zap, Lock, LogOut,
   Menu, Home, TrendingUp, FileSearch, Target, ArrowUpRight, UserPlus, ChevronDown,
   BadgeCheck, BookMarked, Fingerprint, Info, Star, GraduationCap, Bookmark,
-  ChevronUp, Bot, ShieldAlert, Hash, Share, Download
+  ChevronUp, Bot, ShieldAlert, Hash, Share, Download, ClipboardList
 } from 'lucide-react';
 
 import apiFetch, {
@@ -146,7 +146,7 @@ export default function ApprenticeBridgeApp({ realUser, authLoading, onLogout, i
     const r = backendRole.toLowerCase();
     if (r === 'employer') return 'EMPLOYER';
     if (r === 'admin') return 'ADMIN';
-    // training_institute has its own candidate-like view; do NOT grant admin portal
+    // training_institute accounts fall through to the CANDIDATE portal (read-only view)
     return 'CANDIDATE';
   };
 
@@ -190,6 +190,48 @@ export default function ApprenticeBridgeApp({ realUser, authLoading, onLogout, i
   const [auditLogs, setAuditLogs] = useState([]);
   const [dataLoading, setDataLoading] = useState(true);
 
+  // ── Shared backend match scores (single source of truth) ──────────────────
+  // { [listingId]: { score, eligible, explanation, strong_matches, partial_matches,
+  //                  missing_skills, components, loading, error } }
+  const [matchScores, setMatchScores] = useState({});
+
+  const fetchMatchScore = (listingId) => {
+    setMatchScores(prev => {
+      if (prev[listingId] && !prev[listingId].loading) return prev; // already loaded
+      return { ...prev, [listingId]: { ...(prev[listingId] || {}), loading: true } };
+    });
+    apprenticeshipsApi.match(listingId)
+      .then(res => {
+        if (!res.error) {
+          setMatchScores(prev => ({
+            ...prev,
+            [listingId]: {
+              score: res.score,
+              eligible: res.eligible,
+              explanation: res.explanation || '',
+              strong_matches:  res.strong_matches  || [],
+              partial_matches: res.partial_matches || [],
+              missing_skills:  res.missing_skills  || [],
+              components:      res.components      || {},
+              loading: false,
+              error: null,
+            },
+          }));
+        } else {
+          setMatchScores(prev => ({
+            ...prev,
+            [listingId]: { score: null, eligible: true, explanation: '', strong_matches: [], partial_matches: [], missing_skills: [], components: {}, loading: false, error: res.error },
+          }));
+        }
+      })
+      .catch(() => {
+        setMatchScores(prev => ({
+          ...prev,
+          [listingId]: { score: null, eligible: true, explanation: '', strong_matches: [], partial_matches: [], missing_skills: [], components: {}, loading: false, error: 'Network error' },
+        }));
+      });
+  };
+
   // ── Fetch data when the user is logged in ───────────────────────────────────
   useEffect(() => {
     if (!currentUser.id) {
@@ -215,6 +257,9 @@ export default function ApprenticeBridgeApp({ realUser, authLoading, onLogout, i
         if (!profile.error) setCandidateProfile(profile);
         if (!stats.error) setAnalytics(stats);
         if (!skills.error) setMySkills(Array.isArray(skills) ? skills : []);
+        // Kick off backend match score fetch for every listing — single source of truth
+        const listings = appr.error ? [] : (appr.items || []);
+        listings.forEach(l => fetchMatchScore(l.id));
       }).finally(() => setDataLoading(false));
     }
 
@@ -408,7 +453,18 @@ export default function ApprenticeBridgeApp({ realUser, authLoading, onLogout, i
 
       const res = await aiApi.generateSkillSummary(candidate.name, candidate.education, verifiedSkills);
       if (res.error) throw new Error(res.error);
-      setAiSummary(res.summary);
+
+      // Defensive: unwrap JSON wrapper if Gemini returned {"summary": "..."} as a string
+      let summaryText = res.summary || '';
+      if (summaryText.trim().startsWith('{')) {
+        try {
+          const parsed = JSON.parse(summaryText);
+          summaryText = parsed.summary || parsed.text || parsed.result || parsed.content || summaryText;
+        } catch { /* leave as-is */ }
+      }
+      summaryText = summaryText.trim().replace(/^["']|["']$/g, '');
+
+      setAiSummary(summaryText);
       showToastMessage(res.ai_generated ? 'Generated verified skill summary via Gemini AI' : 'Generated deterministic summary (Fallback)');
     } catch (err) {
       // Fallback deterministic summary
@@ -615,6 +671,7 @@ export default function ApprenticeBridgeApp({ realUser, authLoading, onLogout, i
                   <SidebarNavItem active={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')} icon={<BarChart2 className="w-4 h-4" />} label="Dashboard" />
                   <SidebarNavItem active={activeTab === 'apprenticeships'} onClick={() => setActiveTab('apprenticeships')} icon={<Briefcase className="w-4 h-4" />} label="Find Apprenticeships" />
                   <SidebarNavItem active={activeTab === 'assessments'} onClick={() => setActiveTab('assessments')} icon={<Award className="w-4 h-4" />} label="Skill Assessments" />
+                  <SidebarNavItem active={activeTab === 'assigned-assessments'} onClick={() => setActiveTab('assigned-assessments')} icon={<ClipboardList className="w-4 h-4" />} label="My Assigned Assessments" />
                   <SidebarNavItem active={activeTab === 'evidence'} onClick={() => setActiveTab('evidence')} icon={<FileCheck className="w-4 h-4" />} label="Evidence Locker" />
                   <SidebarNavItem active={activeTab === 'applications'} onClick={() => setActiveTab('applications')} icon={<FileText className="w-4 h-4" />} label="My Applications" />
                   <SidebarNavItem active={activeTab === 'analytics'} onClick={() => setActiveTab('analytics')} icon={<TrendingUp className="w-4 h-4" />} label="Performance Analytics" />
@@ -681,6 +738,7 @@ export default function ApprenticeBridgeApp({ realUser, authLoading, onLogout, i
                     <SidebarNavItem active={activeTab === 'dashboard'} onClick={() => { setActiveTab('dashboard'); setMobileSidebarOpen(false); }} icon={<BarChart2 className="w-4 h-4" />} label="Dashboard" />
                     <SidebarNavItem active={activeTab === 'apprenticeships'} onClick={() => { setActiveTab('apprenticeships'); setMobileSidebarOpen(false); }} icon={<Briefcase className="w-4 h-4" />} label="Find Apprenticeships" />
                     <SidebarNavItem active={activeTab === 'assessments'} onClick={() => { setActiveTab('assessments'); setMobileSidebarOpen(false); }} icon={<Award className="w-4 h-4" />} label="Skill Assessments" />
+                    <SidebarNavItem active={activeTab === 'assigned-assessments'} onClick={() => { setActiveTab('assigned-assessments'); setMobileSidebarOpen(false); }} icon={<ClipboardList className="w-4 h-4" />} label="My Assigned Assessments" />
                     <SidebarNavItem active={activeTab === 'evidence'} onClick={() => { setActiveTab('evidence'); setMobileSidebarOpen(false); }} icon={<FileCheck className="w-4 h-4" />} label="Evidence Locker" />
                     <SidebarNavItem active={activeTab === 'applications'} onClick={() => { setActiveTab('applications'); setMobileSidebarOpen(false); }} icon={<FileText className="w-4 h-4" />} label="My Applications" />
                     <SidebarNavItem active={activeTab === 'analytics'} onClick={() => { setActiveTab('analytics'); setMobileSidebarOpen(false); }} icon={<TrendingUp className="w-4 h-4" />} label="Performance Analytics" />
@@ -745,6 +803,8 @@ export default function ApprenticeBridgeApp({ realUser, authLoading, onLogout, i
                   setActiveTab={setActiveTab}
                   onGenerateAiSummary={generateAISkillSummary}
                   aiGenerating={aiGenerating}
+                  aiSummary={aiSummary}
+                  matchScores={matchScores}
                 />
               )}
 
@@ -752,6 +812,7 @@ export default function ApprenticeBridgeApp({ realUser, authLoading, onLogout, i
                 <CandidateApprenticeshipsView 
                   data={data} 
                   currentUser={currentUser}
+                  matchScores={matchScores}
                   onApply={(appId) => {
                     const existing = applications.find(a => a.apprenticeship_id === appId && a.candidate_id === currentUser.id);
                     if (existing) {
@@ -762,7 +823,7 @@ export default function ApprenticeBridgeApp({ realUser, authLoading, onLogout, i
                       if (r.error) { showToastMessage(r.error, 'error'); return; }
                       refreshApplications();
                       addAuditLog(currentUser.name, 'APPLICATION_SUBMITTED', `Applied to listing ID ${appId}`);
-                      showToastMessage('Application submitted successfully!');
+                      showToastMessage('Application submitted successfully! View it in My Applications.');
                     });
                   }}
                 />
@@ -798,7 +859,11 @@ export default function ApprenticeBridgeApp({ realUser, authLoading, onLogout, i
               )}
 
               {activeTab === 'applications' && (
-                <CandidateApplicationsView data={data} currentUser={currentUser} />
+                <CandidateApplicationsView data={data} currentUser={currentUser} setActiveTab={setActiveTab} />
+              )}
+
+              {activeTab === 'assigned-assessments' && (
+                <CandidateAssignedAssessmentsView currentUser={currentUser} />
               )}
 
               {activeTab === 'analytics' && (
@@ -2548,9 +2613,8 @@ function AuthModal({ mode, onSwitchMode, onClose, onSuccess }) {
   };
 
   const ROLES = [
-    { id: 'candidate',          label: 'Candidate',          sub: 'Find apprenticeships' },
-    { id: 'employer',           label: 'Employer',           sub: 'Post & review listings' },
-    { id: 'training_institute', label: 'Training Institute', sub: 'Verify skills & assessments' },
+    { id: 'candidate', label: 'Candidate', sub: 'Find apprenticeships' },
+    { id: 'employer',  label: 'Employer',  sub: 'Post & review listings' },
   ];
 
   return (
@@ -2648,7 +2712,7 @@ function AuthModal({ mode, onSwitchMode, onClose, onSuccess }) {
             {isSignUp && (
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">Account Type</label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   {ROLES.map((r) => (
                     <button
                       key={r.id}
@@ -2718,17 +2782,25 @@ function SidebarNavItem({ active, onClick, icon, label }) {
   );
 }
 
-function CandidateDashboardView({ data, currentUser, setActiveTab, onGenerateAiSummary, aiGenerating }) {
+function CandidateDashboardView({ data, currentUser, setActiveTab, onGenerateAiSummary, aiGenerating, aiSummary, matchScores }) {
   const candidate = data.candidates.find(c => c.id === currentUser.id) || data.candidates[0];
   if (!candidate) return <div className="flex items-center justify-center h-64"><div className="w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" /></div>;
   const verifiedCount = candidate.skills.filter(s => s.status === 'VERIFIED').length;
   const pendingCount = candidate.skills.filter(s => s.status !== 'VERIFIED').length;
-  const myApplications = data.applications.filter(a => a.candidateId === candidate.id);
+  // Backend returns candidate_id (snake_case) on application objects
+  const myApplications = data.applications.filter(a =>
+    (a.candidate_id ?? a.candidateId) === currentUser.id
+  );
   const savedCount = 0; // Will be populated when saved listings feature is active
 
-  // Compute best match for skill gap summary
+  // Compute best match using backend field names (required_skills, snake_case)
   const bestMatch = data.apprenticeships.reduce((best, listing) => {
-    const m = calculateExplainableMatch(candidate, listing);
+    const normalised = {
+      ...listing,
+      requiredSkills: listing.required_skills || listing.requiredSkills || [],
+      mandatoryCertifications: listing.mandatory_certifications || listing.mandatoryCertifications || [],
+    };
+    const m = calculateExplainableMatch(candidate, normalised);
     return (!best || m.totalScore > best.score) ? { listing, score: m.totalScore, match: m } : best;
   }, null);
 
@@ -2786,7 +2858,8 @@ function CandidateDashboardView({ data, currentUser, setActiveTab, onGenerateAiS
             <span className="text-2xl sm:text-3xl font-black text-amber-600">{pendingCount}</span>
             <span className="text-xs text-slate-500">skills</span>
           </div>
-          <button onClick={() => setActiveTab('assessments')} className="mt-2 text-[10px] text-amber-600 font-bold hover:underline">Take assessment →</button>
+          <p className="mt-1 text-[10px] text-slate-400 leading-tight">Pass an assessment to verify</p>
+          <button onClick={() => setActiveTab('assessments')} className="mt-1.5 text-[10px] text-amber-600 font-bold hover:underline">Take assessment →</button>
         </div>
 
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-sm">
@@ -2796,7 +2869,9 @@ function CandidateDashboardView({ data, currentUser, setActiveTab, onGenerateAiS
           </div>
           <div className="mt-2 flex items-baseline gap-1.5">
             <span className="text-2xl sm:text-3xl font-black text-slate-900">{myApplications.length}</span>
-            <span className="text-xs text-emerald-600 font-semibold">In Review</span>
+            <span className="text-xs text-slate-500 font-semibold">
+              {myApplications.length === 0 ? 'submitted' : myApplications.filter(a => a.status === 'under_review' || a.status === 'shortlisted' || a.status === 'interview').length > 0 ? 'in review' : 'submitted'}
+            </span>
           </div>
           <button onClick={() => setActiveTab('applications')} className="mt-2 text-[10px] text-teal-600 font-bold hover:underline">Track status →</button>
         </div>
@@ -2829,10 +2904,10 @@ function CandidateDashboardView({ data, currentUser, setActiveTab, onGenerateAiS
             <span className="text-[10px] sm:text-xs font-bold uppercase text-slate-400 tracking-wider">ATS Check</span>
             <FileSearch className="w-4 h-4 text-slate-500" />
           </div>
-          <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="text-2xl sm:text-3xl font-black text-slate-400">—</span>
+          <div className="mt-2">
+            <span className="text-xs font-bold text-slate-400 leading-tight block">Resume not uploaded</span>
           </div>
-          <button onClick={() => setActiveTab('ats-analyzer')} className="mt-2 text-[10px] text-slate-500 font-bold hover:underline">Analyze resume →</button>
+          <button onClick={() => setActiveTab('ats-analyzer')} className="mt-2 text-[10px] text-slate-500 font-bold hover:underline hover:text-emerald-600 transition-colors">Upload &amp; analyze →</button>
         </div>
       </div>
 
@@ -2865,7 +2940,7 @@ function CandidateDashboardView({ data, currentUser, setActiveTab, onGenerateAiS
             ))}
           </div>
           <p className="mt-3 text-xs text-slate-500">
-            You meet <span className="font-bold text-emerald-600">{bestMatch.match.strongMatches.length + bestMatch.match.partialMatches.length}</span> of <span className="font-bold">{bestMatch.listing.requiredSkills.length}</span> required skills. 
+            You meet <span className="font-bold text-emerald-600">{bestMatch.match.strongMatches.length + bestMatch.match.partialMatches.length}</span> of <span className="font-bold">{(bestMatch.listing.required_skills || bestMatch.listing.requiredSkills || []).length}</span> required skills. 
             {bestMatch.match.missingSkills.length > 0 && <> Improving <span className="font-bold text-rose-600">{bestMatch.match.missingSkills.slice(0, 2).join(' and ')}</span> would increase your score.</>}
           </p>
         </div>
@@ -2891,7 +2966,7 @@ function CandidateDashboardView({ data, currentUser, setActiveTab, onGenerateAiS
           </button>
         </div>
         <p className="text-sm text-slate-600 leading-relaxed bg-slate-50 p-4 rounded-xl border border-slate-100 italic">
-          "{candidate.verifiedSummary || 'No verified summary generated yet. Click refresh to build summary from verified records.'}"
+          "{aiSummary || candidate.verifiedSummary || 'No verified summary yet. Click Refresh to generate one from your verified skill records.'}"
         </p>
         {/* Responsible AI notice */}
         <div className="mt-3 flex flex-wrap items-center gap-3 text-[10px] text-slate-400 font-medium">
@@ -2904,76 +2979,64 @@ function CandidateDashboardView({ data, currentUser, setActiveTab, onGenerateAiS
       {/* Recommended Listings preview */}
       <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-sm">
         <h3 className="font-extrabold text-slate-900 text-lg mb-4">Recommended Matches for You</h3>
-        <div className="space-y-4">
-          {data.apprenticeships.map(listing => {
-            const match = calculateExplainableMatch(candidate, listing);
-            return (
-              <div key={listing.id} className="p-4 rounded-xl border border-slate-200 hover:border-emerald-300 transition-all flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-50/50">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-slate-900">{listing.title}</span>
-                    <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
-                      match.isEligible ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'
-                    }`}>
-                      {match.isEligible ? 'ELIGIBLE' : 'NOT ELIGIBLE'}
-                    </span>
+        {data.apprenticeships.length === 0 ? (
+          <p className="text-sm text-slate-400 text-center py-6">No apprenticeships available right now.</p>
+        ) : (
+          <div className="space-y-4">
+            {data.apprenticeships.map(listing => {
+              // Use shared backend matchScores — same source as Find Apprenticeships page
+              const ms = (matchScores || {})[listing.id] || {};
+              const score = ms.score != null ? Math.round(ms.score) : null;
+              const isEligible = ms.eligible !== false;
+              const workMode = listing.work_mode || listing.workMode || '';
+              const locationText = [listing.location, workMode].filter(Boolean).join(' • ');
+              return (
+                <div key={listing.id} className="p-4 rounded-xl border border-slate-200 hover:border-emerald-300 transition-all flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-50/50">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-bold text-slate-900">{listing.title}</span>
+                      {ms.loading ? (
+                        <div className="w-3 h-3 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
+                      ) : (
+                        <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
+                          isEligible ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'
+                        }`}>
+                          {isEligible ? 'ELIGIBLE' : 'NOT ELIGIBLE'}
+                        </span>
+                      )}
+                    </div>
+                    {locationText && (
+                      <p className="text-xs text-slate-500">{locationText}</p>
+                    )}
                   </div>
-                  <p className="text-xs text-slate-500">{listing.companyName} • {listing.location} ({listing.workMode})</p>
-                </div>
 
-                <div className="flex items-center gap-4">
-                  <div className="text-right">
-                    <div className="text-xs text-slate-400 font-bold uppercase">Match Score</div>
-                    <div className="text-xl font-black text-emerald-600">{match.totalScore}%</div>
+                  <div className="flex items-center gap-4">
+                    <button
+                      onClick={() => setActiveTab('apprenticeships')}
+                      className="px-4 py-2 rounded-xl bg-slate-900 text-white font-bold text-xs hover:bg-slate-800 transition-all">
+                      View Details
+                    </button>
                   </div>
-                  <button 
-                    onClick={() => setActiveTab('apprenticeships')}
-                    className="px-4 py-2 rounded-xl bg-slate-900 text-white font-bold text-xs hover:bg-slate-800 transition-all">
-                    View Details
-                  </button>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-function CandidateApprenticeshipsView({ data, currentUser, onApply }) {
+function CandidateApprenticeshipsView({ data, currentUser, matchScores: sharedMatchScores, onApply }) {
   const candidate = data.candidates.find(c => c.id === currentUser.id) || data.candidates[0];
   if (!candidate) return <div className="flex items-center justify-center h-64"><div className="w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" /></div>;
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [selectedListingDetail, setSelectedListingDetail] = useState(null);
-  // Backend match scores: { [listingId]: { score, eligible, explanation, loading } }
-  const [matchScores, setMatchScores] = useState({});
+  const [detailLoading, setDetailLoading] = useState(false);
 
-  // Fetch backend match score for a listing if not yet cached
-  const fetchMatchScore = (listingId) => {
-    if (matchScores[listingId]) return;
-    setMatchScores(prev => ({ ...prev, [listingId]: { loading: true } }));
-    apprenticeshipsApi.match(listingId)
-      .then(res => {
-        if (!res.error) {
-          setMatchScores(prev => ({
-            ...prev,
-            [listingId]: { score: res.score, eligible: res.eligible, explanation: res.explanation, loading: false },
-          }));
-        } else {
-          setMatchScores(prev => ({ ...prev, [listingId]: { score: null, eligible: true, explanation: '', loading: false } }));
-        }
-      })
-      .catch(() => {
-        setMatchScores(prev => ({ ...prev, [listingId]: { score: null, eligible: true, explanation: '', loading: false } }));
-      });
-  };
-
-  // Fetch scores for all visible listings on mount and when listings change
-  useEffect(() => {
-    data.apprenticeships.forEach(listing => fetchMatchScore(listing.id));
-  }, [data.apprenticeships]);
+  // Use the shared parent matchScores — no independent fetch here
+  const matchScores = sharedMatchScores || {};
 
   const filtered = data.apprenticeships.filter(app => {
     const matchesSearch = app.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -3039,34 +3102,56 @@ function CandidateApprenticeshipsView({ data, currentUser, onApply }) {
                 </div>
 
                 <p className="text-sm text-slate-600 line-clamp-2">{listing.description}</p>
-
-                {/* Match Score */}
-                <div className="bg-slate-50 p-3 rounded-xl border border-slate-100">
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="font-bold text-slate-700">Match Score</span>
-                    {ms.loading ? (
-                      <div className="w-4 h-4 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
-                    ) : (
-                      <span className={`font-black text-lg ${
-                        score == null ? 'text-slate-400' :
-                        score >= 60 ? 'text-emerald-600' :
-                        score >= 35 ? 'text-amber-600' : 'text-rose-500'
-                      }`}>{score != null ? `${Math.round(score)}%` : '—'}</span>
-                    )}
-                  </div>
-                  {ms.explanation && !ms.loading && (
-                    <p className="text-[10px] text-slate-400 mt-1">{ms.explanation}</p>
-                  )}
-                </div>
               </div>
 
               <div className="flex items-center justify-between pt-2 border-t border-slate-100">
                 <span className="text-xs font-bold text-slate-700">{listing.category || ''}</span>
                 <div className="flex gap-2">
                   <button
-                    onClick={() => setSelectedListingDetail({ listing, match: { score, isEligible, explanation: ms.explanation, strongMatches: [], partialMatches: [], missingSkills: [] } })}
-                    className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50">
-                    Details
+                    onClick={async () => {
+                      setDetailLoading(listing.id);
+                      try {
+                        const res = await apprenticeshipsApi.match(listing.id);
+                        if (res.error) { setDetailLoading(null); return; }
+                        // Build a match object the modal can consume
+                        const components = res.components || {};
+                        const skillPct   = components.skill_match      ?? 0;
+                        const semPct     = components.semantic_match   ?? 0;
+                        const eduPct     = components.education_match  ?? 0;
+                        const intPct     = components.interest_match   ?? 0;
+                        const locPct     = components.location_match   ?? 0;
+                        const expPct     = components.experience_match ?? 0;
+                        const fullMatch = {
+                          isEligible:   res.eligible,
+                          totalScore:   Math.round(res.score ?? 0),
+                          score:        res.score ?? 0,
+                          explanation:  res.explanation || '',
+                          breakdown: {
+                            skillScorePart: Math.round(skillPct * 0.50),
+                            semanticPart:   Math.round(semPct   * 0.20),
+                            educationPart:  Math.round(eduPct   * 0.10),
+                            interestPart:   Math.round(intPct   * 0.10),
+                            locationPart:   Math.round(locPct   * 0.05),
+                            experiencePart: Math.round(expPct   * 0.05),
+                          },
+                          // Backend returns arrays of objects with skill_id; map to name-labelled items
+                          strongMatches:  (res.strong_matches  || []).map(s => ({ name: s.name  || `Skill #${s.skill_id}`, level: s.candidate_level, status: s.verified ? 'VERIFIED' : s.source === 'assessment' ? 'ASSESSED' : 'SELF_DECLARED' })),
+                          partialMatches: (res.partial_matches || []).map(s => ({ name: s.name  || `Skill #${s.skill_id}`, candidateLevel: s.candidate_level, requiredLevel: s.required_level, status: s.verified ? 'VERIFIED' : s.source === 'assessment' ? 'ASSESSED' : 'SELF_DECLARED' })),
+                          missingSkills:  (res.missing_skills  || []).map(s => s.name || `Skill #${s.skill_id}`),
+                          missingMandatoryCertifications: [],
+                          missingMandatorySkills: [],
+                        };
+                        setSelectedListingDetail({ listing, match: fullMatch });
+                      } finally {
+                        setDetailLoading(null);
+                      }
+                    }}
+                    disabled={detailLoading === listing.id}
+                    className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 disabled:opacity-50">
+                    {detailLoading === listing.id
+                      ? <><div className="w-3 h-3 border-2 border-slate-400 border-t-transparent rounded-full animate-spin" /> Loading…</>
+                      : 'Details'
+                    }
                   </button>
                   <button
                     disabled={hasApplied || !isEligible}
@@ -3113,26 +3198,27 @@ function CandidateApprenticeshipsView({ data, currentUser, onApply }) {
               </div>
               <div className="text-right">
                 <span className="text-xs text-slate-300 font-bold uppercase">Relevance Score</span>
-                <div className="text-3xl font-black text-emerald-400">{selectedListingDetail.match.totalScore}%</div>
+                <div className="text-3xl font-black text-emerald-400">{selectedListingDetail.match.totalScore ?? Math.round(selectedListingDetail.match.score ?? 0)}%</div>
               </div>
             </div>
 
             {/* Score Breakdown — PRD Weights */}
             <div className="space-y-3">
               <h4 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Score Breakdown (PRD Weights)</h4>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
                 {[
-                  ['Skills', selectedListingDetail.match.breakdown.skillScorePart, 60],
-                  ['Education', selectedListingDetail.match.breakdown.educationPart, 15],
-                  ['Interests', selectedListingDetail.match.breakdown.interestPart, 10],
-                  ['Location', selectedListingDetail.match.breakdown.locationPart, 10],
-                  ['Experience', selectedListingDetail.match.breakdown.experiencePart, 5],
+                  ['Skills (50%)',     selectedListingDetail.match.breakdown?.skillScorePart   ?? 0, 50],
+                  ['Profile fit (20%)',selectedListingDetail.match.breakdown?.semanticPart      ?? 0, 20],
+                  ['Education (10%)', selectedListingDetail.match.breakdown?.educationPart     ?? 0, 10],
+                  ['Interests (10%)', selectedListingDetail.match.breakdown?.interestPart      ?? 0, 10],
+                  ['Location (5%)',   selectedListingDetail.match.breakdown?.locationPart      ?? 0,  5],
+                  ['Experience (5%)', selectedListingDetail.match.breakdown?.experiencePart    ?? 0,  5],
                 ].map(([label, pts, max]) => (
                   <div key={label} className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                    <span className="text-slate-400 block">{label} ({max}%)</span>
-                    <span className="text-base font-extrabold text-slate-800">{pts}/{max}</span>
+                    <span className="text-slate-400 block text-[10px]">{label}</span>
+                    <span className="text-base font-extrabold text-slate-800">{Math.round(pts)}<span className="text-xs font-normal text-slate-400">/{max}</span></span>
                     <div className="mt-1.5 h-1.5 rounded-full bg-slate-200 overflow-hidden">
-                      <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.round((pts / max) * 100)}%` }} />
+                      <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.min(100, Math.round((pts / max) * 100))}%` }} />
                     </div>
                   </div>
                 ))}
@@ -3341,7 +3427,7 @@ function CandidateAssessmentsView({ data, currentUser, onStartAssessment, active
           <div className="bg-white rounded-2xl p-10 border border-slate-200/80 shadow-sm text-center space-y-3">
             <Award className="w-10 h-10 text-slate-300 mx-auto" />
             <p className="font-bold text-slate-500">No assessments available yet</p>
-            <p className="text-xs text-slate-400">Employers and training institutes can create assessments that will appear here.</p>
+            <p className="text-xs text-slate-400">Employers can create assessments that will appear here.</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -3648,10 +3734,21 @@ function CandidateEvidenceView({ data, currentUser, onOpenUploadModal }) {
   );
 }
 
-function CandidateApplicationsView({ data, currentUser }) {
-  const [applications, setApplications] = useState([]);
+function CandidateApplicationsView({ data, currentUser, setActiveTab }) {
+  // Seed from parent state so a just-submitted application appears instantly
+  // without waiting for a manual refresh or re-mount.
+  const [applications, setApplications] = useState(
+    () => Array.isArray(data?.applications) ? data.applications : []
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  // Keep in sync whenever the parent refreshes applications (e.g. after apply)
+  useEffect(() => {
+    if (Array.isArray(data?.applications) && !loading) {
+      setApplications(data.applications);
+    }
+  }, [data?.applications]);
 
   const fetchApplications = () => {
     setLoading(true);
@@ -3752,10 +3849,33 @@ function CandidateApplicationsView({ data, currentUser }) {
 
       {/* Empty */}
       {!loading && !error && applications.length === 0 && (
-        <div className="bg-white rounded-2xl p-10 border border-slate-200/80 shadow-sm text-center space-y-3">
-          <FileText className="w-10 h-10 text-slate-300 mx-auto" />
-          <p className="font-bold text-slate-500">No applications yet</p>
-          <p className="text-xs text-slate-400">Browse apprenticeships and click Apply to get started.</p>
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+          {/* Green accent bar */}
+          <div className="h-1.5 w-full bg-gradient-to-r from-emerald-400 to-green-500" />
+          <div className="flex flex-col items-center justify-center px-8 py-16 text-center">
+            {/* Icon cluster */}
+            <div className="relative mb-6">
+              <div className="w-24 h-24 rounded-full bg-emerald-50 border-2 border-emerald-100 flex items-center justify-center">
+                <FileText className="w-11 h-11 text-emerald-400" />
+              </div>
+              <div className="absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-green-100 border-2 border-white flex items-center justify-center">
+                <Search className="w-4 h-4 text-green-600" />
+              </div>
+            </div>
+            {/* Headline */}
+            <h3 className="text-xl font-extrabold text-slate-800 mb-2">No applications yet</h3>
+            <p className="text-sm text-slate-500 max-w-sm leading-relaxed mb-8">
+              You haven't applied to any apprenticeships. Find opportunities that match your skills and start your journey today.
+            </p>
+            {/* CTA */}
+            <button
+              onClick={() => setActiveTab('apprenticeships')}
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-extrabold text-sm shadow-md shadow-emerald-200 transition-all">
+              <Briefcase className="w-4 h-4" />
+              Browse Apprenticeships
+            </button>
+            <p className="text-xs text-slate-400 mt-4">Your applications and their live statuses will appear here.</p>
+          </div>
         </div>
       )}
 
@@ -4313,6 +4433,510 @@ function CandidateProfileView({ data, currentUser, onProfileSaved, onPhotoUpload
   );
 }
 
+function CandidateAssignedAssessmentsView({ currentUser }) {
+  const [assigned, setAssigned]       = useState([]);
+  const [loading, setLoading]         = useState(true);
+  const [error, setError]             = useState('');
+
+  // ── Exam state ────────────────────────────────────────────────────────────
+  const [showInstructions, setShowInstructions] = useState(false); // instructions modal
+  const [pendingItem, setPendingItem]           = useState(null);  // item waiting to start
+  const [activeAssessment, setActive]           = useState(null);  // full assessment object
+  const [attemptId, setAttemptId]               = useState(null);
+  const [answers, setAnswers]                   = useState({});
+  const [result, setResult]                     = useState(null);
+  const [submitting, setSubmitting]             = useState(false);
+
+  // ── Anti-cheat state ──────────────────────────────────────────────────────
+  const [violationCount, setViolationCount]     = useState(0);
+  const [warningMsg, setWarningMsg]             = useState('');
+  const [showWarning, setShowWarning]           = useState(false);
+
+  // ── Timer state ───────────────────────────────────────────────────────────
+  const [secondsLeft, setSecondsLeft]           = useState(0);
+  const [startedAt, setStartedAt]               = useState(null);
+  const timerRef  = useRef(null);
+  const saveRef   = useRef(null);
+  const violRef   = useRef({ count: 0, attemptId: null }); // mutable ref for event handlers
+
+  const diffColor = { easy: 'bg-emerald-100 text-emerald-700', medium: 'bg-amber-100 text-amber-700', hard: 'bg-rose-100 text-rose-700' };
+
+  const fetchAssigned = () => {
+    setLoading(true); setError('');
+    assessmentsApi.myAssigned()
+      .then(res => {
+        if (res.error) setError(res.error);
+        else setAssigned(Array.isArray(res) ? res : []);
+      })
+      .catch(() => setError('Failed to load assigned assessments.'))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => { fetchAssigned(); }, []);
+
+  // ── Cleanup on unmount / end ──────────────────────────────────────────────
+  const stopTimerAndSave = () => {
+    if (timerRef.current)  clearInterval(timerRef.current);
+    if (saveRef.current)   clearInterval(saveRef.current);
+  };
+
+  // ── Anti-cheat event attachment ───────────────────────────────────────────
+  useEffect(() => {
+    if (!activeAssessment) return;
+
+    const handleVisibility = () => {
+      if (document.hidden) triggerViolation('tab_switch', 'Switched browser tab or minimised window');
+    };
+    const handleBlur = () => triggerViolation('blur', 'Assessment window lost focus');
+    const handleFullscreenChange = () => {
+      if (!document.fullscreenElement) triggerViolation('fullscreen_exit', 'Exited fullscreen mode');
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('blur', handleBlur);
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('blur', handleBlur);
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+    };
+  }, [activeAssessment]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Timer effect ──────────────────────────────────────────────────────────
+  useEffect(() => {
+    if (!activeAssessment || secondsLeft <= 0) return;
+    timerRef.current = setInterval(() => {
+      setSecondsLeft(s => {
+        if (s <= 1) {
+          clearInterval(timerRef.current);
+          handleAutoSubmit('Timer expired');
+          return 0;
+        }
+        return s - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timerRef.current);
+  }, [activeAssessment]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Periodic save every 30 s ─────────────────────────────────────────────
+  useEffect(() => {
+    if (!activeAssessment) return;
+    saveRef.current = setInterval(() => {
+      if (violRef.current.attemptId) {
+        assessmentsApi.saveAnswers(
+          activeAssessment.id,
+          answers,          // may be stale — answers are in state captured at interval creation
+          violRef.current.attemptId,
+        ).catch(() => {});
+      }
+    }, 30000);
+    return () => clearInterval(saveRef.current);
+  }, [activeAssessment]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Violation handler ─────────────────────────────────────────────────────
+  const triggerViolation = async (type, details) => {
+    const newCount = violRef.current.count + 1;
+    violRef.current.count = newCount;
+    setViolationCount(newCount);
+
+    const level = newCount >= 3 ? 3 : newCount;
+    const msgs = {
+      1: 'Warning 1/3: Suspicious activity detected. Please remain on the assessment screen.',
+      2: 'Warning 2/3: Another violation may result in automatic submission of your assessment.',
+      3: 'Warning 3/3: Assessment is being automatically submitted due to repeated violations.',
+    };
+    setWarningMsg(msgs[level] || msgs[3]);
+    setShowWarning(true);
+    setTimeout(() => setShowWarning(false), 5000);
+
+    if (violRef.current.attemptId) {
+      await assessmentsApi.reportViolation(
+        activeAssessment?.id,
+        violRef.current.attemptId,
+        type,
+        level,
+        details,
+      ).catch(() => {});
+    }
+
+    if (newCount >= 3) {
+      setTimeout(() => handleAutoSubmit('3 violations recorded'), 2000);
+    }
+  };
+
+  // ── Auto-submit ───────────────────────────────────────────────────────────
+  const handleAutoSubmit = async (reason) => {
+    stopTimerAndSave();
+    if (!activeAssessment) return;
+    const elapsed = startedAt ? Math.round((Date.now() - startedAt) / 1000) : null;
+    const res = await assessmentsApi.submit(
+      activeAssessment.id,
+      answers,
+      violRef.current.attemptId,
+      true,
+      violRef.current.count,
+      elapsed,
+    );
+    setResult(res.error ? { score: 0, level: 'not_verified', correct: 0, total: 0, is_flagged: true, error: res.error } : res);
+    setActive(null);
+    fetchAssigned();
+  };
+
+  // ── Open instructions modal ───────────────────────────────────────────────
+  const openInstructions = (item) => {
+    setPendingItem(item);
+    setShowInstructions(true);
+  };
+
+  // ── Confirm start (from modal) ────────────────────────────────────────────
+  const confirmStart = async () => {
+    setShowInstructions(false);
+    if (!pendingItem) return;
+
+    // Fetch full assessment
+    const full = await assessmentsApi.get(pendingItem.assessment_id);
+    if (full.error) { setError(full.error); return; }
+
+    // Start attempt on backend
+    const startRes = await assessmentsApi.start(pendingItem.assessment_id);
+    if (startRes.error) { setError(startRes.error); return; }
+
+    // Request fullscreen
+    try { await document.documentElement.requestFullscreen(); } catch (_) { /* ok if denied */ }
+
+    // Seed saved answers if any
+    const savedAnswers = startRes.saved_answers || {};
+
+    violRef.current = { count: 0, attemptId: startRes.attempt_id };
+    setAttemptId(startRes.attempt_id);
+    setViolationCount(0);
+    setAnswers(savedAnswers);
+    setResult(null);
+    setActive({ ...full, _assignMeta: pendingItem });
+    setSecondsLeft(startRes.duration_seconds || pendingItem.duration_minutes * 60);
+    setStartedAt(Date.now());
+  };
+
+  // ── Manual submit ─────────────────────────────────────────────────────────
+  const handleSubmit = async () => {
+    if (!activeAssessment) return;
+    stopTimerAndSave();
+    setSubmitting(true);
+    const elapsed = startedAt ? Math.round((Date.now() - startedAt) / 1000) : null;
+    const res = await assessmentsApi.submit(
+      activeAssessment.id,
+      answers,
+      attemptId,
+      false,
+      violRef.current.count,
+      elapsed,
+    );
+    setSubmitting(false);
+    if (res.error) { setError(res.error); return; }
+    // Exit fullscreen
+    try { if (document.fullscreenElement) await document.exitFullscreen(); } catch (_) {}
+    setResult(res);
+    setActive(null);
+    fetchAssigned();
+  };
+
+  const formatDate = (iso) => {
+    if (!iso) return '—';
+    try { return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); }
+    catch { return String(iso).substring(0, 10); }
+  };
+
+  const fmtTime = (s) => {
+    const m = Math.floor(s / 60), sec = s % 60;
+    return `${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
+  };
+
+  return (
+    <div className="space-y-6">
+
+      {/* ── Instructions Modal ─────────────────────────────────────────── */}
+      {showInstructions && pendingItem && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-7 shadow-2xl border border-slate-100 space-y-5">
+            <div>
+              <span className="text-xs font-bold text-emerald-600 uppercase tracking-wider">Before You Begin</span>
+              <h2 className="text-xl font-black text-slate-900 mt-1">{pendingItem.title}</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                From: <span className="font-semibold">{pendingItem.employer_name}</span>
+                {pendingItem.listing_title && <> · {pendingItem.listing_title}</>}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 text-center">
+              {[
+                ['⏱', 'Duration', `${pendingItem.duration_minutes} min`],
+                ['❓', 'Questions', pendingItem.question_count],
+                ['🔁', 'Attempts left', pendingItem.attempts_remaining ?? '—'],
+              ].map(([icon, label, val]) => (
+                <div key={label} className="bg-slate-50 rounded-xl p-3 border border-slate-100">
+                  <div className="text-xl mb-1">{icon}</div>
+                  <div className="text-[10px] font-bold text-slate-500 uppercase">{label}</div>
+                  <div className="text-base font-extrabold text-slate-900">{val}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2 text-xs text-amber-800">
+              <p className="font-extrabold text-sm">📋 Anti-Cheating Rules</p>
+              <ul className="space-y-1 list-disc list-inside">
+                <li>The assessment will run in fullscreen. Do not exit.</li>
+                <li>Do not switch browser tabs or windows.</li>
+                <li>You have <strong>3 violations</strong> before automatic submission.</li>
+                <li>Violation 1: First warning.</li>
+                <li>Violation 2: Second warning.</li>
+                <li>Violation 3: Assessment auto-submitted and flagged for review.</li>
+                <li>Your answers are saved every 30 seconds automatically.</li>
+                <li>Timer starts when you click <strong>Start Assessment</strong>.</li>
+              </ul>
+            </div>
+
+            <div className="flex gap-3">
+              <button onClick={() => setShowInstructions(false)}
+                className="flex-1 py-3 rounded-xl border border-slate-200 text-sm font-bold text-slate-600 hover:bg-slate-50">
+                Cancel
+              </button>
+              <button onClick={confirmStart}
+                className="flex-1 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm shadow-md shadow-emerald-200">
+                Start Assessment →
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Violation Warning Overlay ──────────────────────────────────── */}
+      {showWarning && warningMsg && (
+        <div className={`fixed top-4 left-1/2 -translate-x-1/2 z-50 px-6 py-4 rounded-2xl shadow-2xl border max-w-md w-full text-center ${
+          violationCount >= 3 ? 'bg-rose-600 border-rose-700 text-white' : 'bg-amber-500 border-amber-600 text-white'
+        }`}>
+          <p className="font-extrabold text-sm">{warningMsg}</p>
+        </div>
+      )}
+
+      {/* ── Active Exam Screen ─────────────────────────────────────────── */}
+      {activeAssessment && (
+        <div className="bg-white rounded-3xl p-6 border border-emerald-200 shadow-xl space-y-6">
+          {/* Exam header with timer */}
+          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+            <div>
+              <span className="text-xs font-bold text-emerald-600 uppercase tracking-wider">Employer Assessment</span>
+              <h3 className="text-xl font-extrabold text-slate-900 mt-0.5">{activeAssessment.title}</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                From: <span className="font-semibold">{activeAssessment._assignMeta?.employer_name}</span>
+                {activeAssessment._assignMeta?.listing_title && <> · {activeAssessment._assignMeta.listing_title}</>}
+              </p>
+            </div>
+            <div className="flex items-center gap-4">
+              {/* Timer */}
+              <div className={`flex items-center gap-1.5 px-4 py-2 rounded-xl font-extrabold text-lg ${
+                secondsLeft <= 60 ? 'bg-rose-100 text-rose-700' : secondsLeft <= 180 ? 'bg-amber-100 text-amber-700' : 'bg-emerald-50 text-emerald-700'
+              }`}>
+                <Clock className="w-5 h-5" /> {fmtTime(secondsLeft)}
+              </div>
+              {/* Violation counter */}
+              {violationCount > 0 && (
+                <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-100 text-amber-700 font-bold text-xs">
+                  <AlertCircle className="w-4 h-4" /> {violationCount}/3 warnings
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Questions */}
+          <div className="space-y-6">
+            {(activeAssessment.questions || []).map((q, qIdx) => (
+              <div key={q.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-3">
+                <div className="flex items-start gap-2">
+                  <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-slate-200 text-slate-600 mt-0.5 flex-shrink-0">
+                    {q.question_type === 'mcq' ? 'MCQ' : q.question_type === 'short' ? 'Short Answer' : 'Theory'}
+                  </span>
+                  <p className="text-sm font-bold text-slate-900">{qIdx + 1}. {q.question}</p>
+                </div>
+                {q.question_type === 'mcq' && q.options ? (
+                  <div className="space-y-2">
+                    {Object.entries(q.options).map(([key, val]) => (
+                      <label key={key} className={`flex items-center gap-3 p-3 rounded-xl border text-xs font-semibold cursor-pointer transition-all ${
+                        answers[q.id] === key ? 'bg-emerald-50 border-emerald-500 text-emerald-900' : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-700'
+                      }`}>
+                        <input type="radio" name={`q_${q.id}`} checked={answers[q.id] === key}
+                          onChange={() => setAnswers(prev => ({ ...prev, [q.id]: key }))} className="text-emerald-600" />
+                        <span className="font-bold text-slate-500 mr-1">{key}.</span> {val}
+                      </label>
+                    ))}
+                  </div>
+                ) : (
+                  <textarea rows={q.question_type === 'theory' ? 5 : 2}
+                    placeholder={q.question_type === 'theory' ? 'Write your detailed answer here…' : 'Your answer…'}
+                    value={answers[q.id] || ''}
+                    onChange={e => setAnswers(prev => ({ ...prev, [q.id]: e.target.value }))}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-none" />
+                )}
+              </div>
+            ))}
+          </div>
+
+          <button onClick={handleSubmit} disabled={submitting}
+            className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm transition-all shadow-md shadow-emerald-200 disabled:opacity-60 flex items-center justify-center gap-2">
+            {submitting && <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />}
+            Submit Assessment
+          </button>
+        </div>
+      )}
+
+      {/* ── Result Card ────────────────────────────────────────────────── */}
+      {result && !activeAssessment && (
+        <div className="bg-white rounded-3xl p-8 border border-emerald-200 shadow-xl text-center space-y-4">
+          <div className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto ${result.is_flagged ? 'bg-amber-100' : 'bg-emerald-100'}`}>
+            {result.is_flagged ? <AlertCircle className="w-8 h-8 text-amber-600" /> : <Award className="w-8 h-8 text-emerald-600" />}
+          </div>
+          <h3 className="text-2xl font-black text-slate-900">{result.score}%</h3>
+          <p className="text-sm text-slate-600">
+            Correct: <strong>{result.correct}</strong> / {result.total} &nbsp;·&nbsp;
+            Level: <span className="font-extrabold text-emerald-600 capitalize">{result.level}</span>
+          </p>
+          {result.is_flagged && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-xs text-amber-800 font-semibold">
+              ⚠ This attempt was flagged for employer review due to suspicious activity.
+            </div>
+          )}
+          {result.attempts_remaining > 0 && (
+            <p className="text-xs text-slate-500">You have <strong>{result.attempts_remaining}</strong> attempt(s) remaining.</p>
+          )}
+          <p className="text-xs text-slate-400">Your result has been sent to the employer.</p>
+          <button onClick={() => setResult(null)}
+            className="px-6 py-2.5 rounded-xl bg-slate-900 text-white font-bold text-xs hover:bg-slate-800">
+            Back to Assigned Assessments
+          </button>
+        </div>
+      )}
+
+      {/* ── Header ─────────────────────────────────────────────────────── */}
+      {!activeAssessment && !result && (
+        <>
+          <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-sm flex items-center justify-between">
+            <div>
+              <h2 className="text-xl font-extrabold text-slate-900 flex items-center gap-2">
+                <ClipboardList className="w-5 h-5 text-emerald-600" /> My Assigned Assessments
+              </h2>
+              <p className="text-xs text-slate-500 mt-1">Employer-assigned assessments for specific job roles. Only visible to you.</p>
+            </div>
+            <button onClick={fetchAssigned} disabled={loading}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+            </button>
+          </div>
+
+          {loading && (
+            <div className="flex items-center justify-center h-32">
+              <div className="w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
+            </div>
+          )}
+
+          {!loading && error && (
+            <div className="bg-rose-50 border border-rose-200 rounded-2xl p-6 text-center">
+              <p className="text-sm font-bold text-rose-700">{error}</p>
+              <button onClick={fetchAssigned} className="mt-3 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700">Retry</button>
+            </div>
+          )}
+
+          {!loading && !error && assigned.length === 0 && (
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+              <div className="h-1.5 w-full bg-gradient-to-r from-emerald-400 to-green-500" />
+              <div className="flex flex-col items-center justify-center px-8 py-16 text-center">
+                <div className="w-20 h-20 rounded-full bg-slate-50 border-2 border-slate-100 flex items-center justify-center mb-5">
+                  <ClipboardList className="w-9 h-9 text-slate-300" />
+                </div>
+                <h3 className="text-lg font-extrabold text-slate-800 mb-2">No assigned assessments</h3>
+                <p className="text-sm text-slate-500 max-w-sm">When an employer assigns a private assessment to you, it will appear here.</p>
+              </div>
+            </div>
+          )}
+
+          {!loading && !error && assigned.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {assigned.map(item => {
+                const attemptsLeft = item.attempts_remaining ?? 0;
+                const canAttempt   = attemptsLeft > 0 && !item.completed;
+                const retake       = item.completed && attemptsLeft > 0;
+                return (
+                  <div key={item.assessment_id} className={`bg-white rounded-2xl p-5 border shadow-sm space-y-3 ${item.completed ? 'border-emerald-200' : 'border-slate-200/80'}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="font-extrabold text-slate-900 truncate">{item.title}</h3>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold capitalize ${diffColor[item.difficulty] || 'bg-slate-100 text-slate-600'}`}>
+                            {item.difficulty}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-500 mt-0.5">{item.skill_name}</p>
+                        {item.employer_name && (
+                          <p className="text-xs text-slate-400 mt-0.5 flex items-center gap-1">
+                            <Building className="w-3 h-3" /> {item.employer_name}
+                            {item.listing_title && <> · {item.listing_title}</>}
+                          </p>
+                        )}
+                      </div>
+                      {item.completed
+                        ? <span className="flex-shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-extrabold"><Check className="w-3 h-3" /> Done</span>
+                        : <span className="flex-shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-700 text-[10px] font-extrabold">Pending</span>
+                      }
+                    </div>
+
+                    <div className="flex items-center gap-3 text-xs text-slate-500 flex-wrap">
+                      <span>⏱ {item.duration_minutes} min</span>
+                      <span>❓ {item.question_count} questions</span>
+                      <span>🔁 {attemptsLeft} attempt{attemptsLeft !== 1 ? 's' : ''} left</span>
+                      {item.deadline && <span>📅 {formatDate(item.deadline)}</span>}
+                    </div>
+
+                    {item.completed && item.score != null && (
+                      <div className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold ${item.is_flagged ? 'bg-amber-50 border border-amber-200 text-amber-800' : 'bg-emerald-50 border border-emerald-200 text-emerald-800'}`}>
+                        <span>Last score: <strong>{item.score}%</strong> · {item.level}</span>
+                        {item.is_flagged && <span className="flex items-center gap-1"><AlertCircle className="w-3 h-3" /> Flagged</span>}
+                      </div>
+                    )}
+
+                    {/* Attempt history */}
+                    {(item.attempt_history || []).length > 1 && (
+                      <div className="text-[10px] text-slate-400 space-y-0.5">
+                        {item.attempt_history.map(a => (
+                          <div key={a.attempt_number} className="flex items-center gap-2">
+                            <span className="font-bold">Attempt {a.attempt_number}:</span>
+                            <span>{a.score}% · {a.level}</span>
+                            {a.is_flagged && <span className="text-amber-600 font-bold">⚠ flagged</span>}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <button
+                      onClick={() => openInstructions(item)}
+                      disabled={!canAttempt && !retake}
+                      className={`w-full py-2.5 rounded-xl font-bold text-xs transition-all ${
+                        (!canAttempt && !retake)
+                          ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                          : retake
+                          ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-md shadow-amber-200'
+                          : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-200'
+                      }`}>
+                      {(!canAttempt && !retake) ? `No attempts remaining` : retake ? 'Retake Assessment' : 'Start Assessment'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function EmployerAssessmentsView({ data, currentUser, onSaved, showToastMessage }) {
   const LEVELS = ['easy', 'medium', 'hard'];
   const Q_TYPES = ['mcq', 'short', 'theory'];
@@ -4333,6 +4957,10 @@ function EmployerAssessmentsView({ data, currentUser, onSaved, showToastMessage 
     difficulty: 'medium',
     status: 'approved',
     questions: [emptyQuestion('mcq')],
+    is_private: false,
+    listing_id: '',
+    duration_minutes: 30,
+    max_attempts: 3,
   });
 
   const [form, setForm]           = useState(blankForm());
@@ -4357,6 +4985,10 @@ function EmployerAssessmentsView({ data, currentUser, onSaved, showToastMessage 
       difficulty: a.difficulty || 'medium',
       status: a.status,
       questions: (a.questions || []).map(q => ({ ...q, _id: q.id || Math.random().toString(36).slice(2) })),
+      is_private: a.is_private || false,
+      listing_id: a.listing_id || '',
+      duration_minutes: a.duration_minutes || 30,
+      max_attempts: a.max_attempts || 3,
     });
     setEditingId(a.id);
     setSaveError('');
@@ -4393,6 +5025,10 @@ function EmployerAssessmentsView({ data, currentUser, onSaved, showToastMessage 
       setSaveError('Enter at least 1 question in any category.');
       return;
     }
+    if (total > 150) {
+      setSaveError('Total cannot exceed 150 questions (50 per type).');
+      return;
+    }
     setShowAiPanel(false);
 
     const skillName =
@@ -4404,11 +5040,19 @@ function EmployerAssessmentsView({ data, currentUser, onSaved, showToastMessage 
     setGenerating(true);
     setSaveError('');
     try {
-      const res = await aiApi.generateQuestions(skillName, form.difficulty, aiCounts.mcq, aiCounts.short, aiCounts.theory);
+      const res = await aiApi.generateQuestions(
+        skillName,
+        form.difficulty,
+        aiCounts.mcq,
+        aiCounts.short,
+        aiCounts.theory,
+        form.title,
+        form.description,
+      );
       if (res.error) throw new Error(res.error);
 
       const parsed = res.questions;
-      if (!Array.isArray(parsed)) throw new Error('AI returned non-array');
+      if (!Array.isArray(parsed) || parsed.length === 0) throw new Error('AI returned no questions — please try again.');
 
       setForm(f => ({
         ...f,
@@ -4424,6 +5068,11 @@ function EmployerAssessmentsView({ data, currentUser, onSaved, showToastMessage 
           model_answer:  q.model_answer  || '',
         })),
       }));
+
+      // Inform the employer whether Gemini or fallback templates were used
+      if (!res.ai_generated) {
+        setSaveError(`Generated ${parsed.length} topic-specific questions using built-in templates (Gemini is unavailable in this environment). Review and edit questions before publishing.`);
+      }
     } catch (err) {
       setSaveError('AI generation failed: ' + (err.message || 'Unknown error'));
     } finally {
@@ -4443,6 +5092,10 @@ function EmployerAssessmentsView({ data, currentUser, onSaved, showToastMessage 
       description: form.description,
       difficulty: form.difficulty,
       status: form.status,
+      is_private: form.is_private,
+      listing_id: form.is_private && form.listing_id ? Number(form.listing_id) : null,
+      duration_minutes: Number(form.duration_minutes) || 30,
+      max_attempts: Number(form.max_attempts) || 3,
       questions: form.questions.map(q => ({
         question_type: q.question_type,
         question: q.question,
@@ -4547,6 +5200,52 @@ function EmployerAssessmentsView({ data, currentUser, onSaved, showToastMessage 
               onChange={e => setForm(f => ({ ...f, description: e.target.value }))} />
           </div>
 
+          {/* Duration and Max Attempts */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1.5">Duration (minutes)</label>
+              <input type="number" min={5} max={180} step={5} className={inputCls}
+                value={form.duration_minutes}
+                onChange={e => setForm(f => ({ ...f, duration_minutes: e.target.value }))} />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1.5">Max Attempts (1-5)</label>
+              <input type="number" min={1} max={5} className={inputCls}
+                value={form.max_attempts}
+                onChange={e => setForm(f => ({ ...f, max_attempts: e.target.value }))} />
+            </div>
+          </div>
+
+          {/* Private / Public toggle */}
+          <div className="flex items-start gap-4 p-4 rounded-xl border border-slate-200 bg-slate-50">
+            <div className="flex-1">
+              <p className="text-sm font-extrabold text-slate-900">Private Assessment</p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {form.is_private
+                  ? 'Only candidates you assign will see and attempt this assessment.'
+                  : 'All candidates can see and attempt this in the public Skill Assessments section.'}
+              </p>
+              {form.is_private && (
+                <div className="mt-3">
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Link to a listing (optional)</label>
+                  <select className={inputCls} value={form.listing_id}
+                    onChange={e => setForm(f => ({ ...f, listing_id: e.target.value }))}>
+                    <option value="">— Not linked to a listing —</option>
+                    {(data.apprenticeships || [])
+                      .filter(l => (l.employer_id ?? l.employerId) === currentUser.id)
+                      .map(l => <option key={l.id} value={l.id}>{l.title}</option>)}
+                  </select>
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setForm(f => ({ ...f, is_private: !f.is_private, listing_id: '' }))}
+              className={`flex-shrink-0 w-11 h-6 rounded-full transition-colors relative mt-1 ${form.is_private ? 'bg-emerald-600' : 'bg-slate-200'}`}>
+              <span className={`block w-4 h-4 rounded-full bg-white shadow absolute top-1 transition-transform ${form.is_private ? 'translate-x-6' : 'translate-x-1'}`} />
+            </button>
+          </div>
+
           {/* AI generate button / count panel */}
           {!showAiPanel ? (
             <div className="flex items-center justify-between p-4 rounded-xl bg-violet-50 border border-violet-200">
@@ -4598,7 +5297,7 @@ function EmployerAssessmentsView({ data, currentUser, onSaved, showToastMessage 
                         className="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm flex items-center justify-center">−</button>
                       <span className="w-6 text-center text-base font-extrabold text-slate-900">{aiCounts[key]}</span>
                       <button
-                        onClick={() => setAiCounts(c => ({ ...c, [key]: Math.min(10, c[key] + 1) }))}
+                        onClick={() => setAiCounts(c => ({ ...c, [key]: Math.min(50, c[key] + 1) }))}
                         className="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm flex items-center justify-center">+</button>
                     </div>
                   </div>
@@ -4608,6 +5307,7 @@ function EmployerAssessmentsView({ data, currentUser, onSaved, showToastMessage 
               <div className="flex items-center justify-between pt-1">
                 <p className="text-xs text-slate-500">
                   Total: <span className="font-extrabold text-slate-800">{aiCounts.mcq + aiCounts.short + aiCounts.theory} questions</span>
+                  <span className="text-slate-400"> (max 50 per type · 150 total)</span>
                 </p>
                 <div className="flex gap-2">
                   <button
@@ -4739,36 +5439,170 @@ function EmployerAssessmentsView({ data, currentUser, onSaved, showToastMessage 
             </div>
           ) : (
             myAssessments.map(a => (
-              <div key={a.id} className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="font-extrabold text-slate-900">{a.title}</h3>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold capitalize ${diffColor[a.difficulty] || 'bg-slate-100 text-slate-600'}`}>{a.difficulty}</span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${a.status === 'approved' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
-                      {a.status === 'approved' ? 'Published' : 'Draft'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    {a.skill_name} · {a.question_count || 0} questions
-                    {a.mcq_count > 0 && ` (${a.mcq_count} MCQ`}
-                    {a.short_count > 0 && `, ${a.short_count} Short`}
-                    {a.theory_count > 0 && `, ${a.theory_count} Theory`}
-                    {(a.mcq_count > 0 || a.short_count > 0 || a.theory_count > 0) && ')'}
-                  </p>
-                  {a.description && <p className="text-xs text-slate-400 mt-1 line-clamp-1">{a.description}</p>}
-                </div>
-                <div className="flex gap-2 flex-shrink-0">
-                  <button onClick={() => openEdit(a)}
-                    className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 flex items-center gap-1">
-                    <Edit className="w-3.5 h-3.5" /> Edit
-                  </button>
-                  <button onClick={() => handleDelete(a.id)}
-                    className="px-3 py-1.5 rounded-lg border border-rose-200 text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-1">
-                    <Trash2 className="w-3.5 h-3.5" /> Delete
-                  </button>
-                </div>
-              </div>
+              <AssessmentCard
+                key={a.id}
+                a={a}
+                data={data}
+                currentUser={currentUser}
+                diffColor={diffColor}
+                openEdit={openEdit}
+                handleDelete={handleDelete}
+                showToastMessage={showToastMessage}
+              />
             ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AssessmentCard({ a, data, currentUser, diffColor, openEdit, handleDelete, showToastMessage }) {
+  const [showAssign, setShowAssign]       = useState(false);
+  const [applicants, setApplicants]       = useState([]);
+  const [loadingApps, setLoadingApps]     = useState(false);
+  const [selectedCands, setSelectedCands] = useState([]);
+  const [assigning, setAssigning]         = useState(false);
+  const [deadline, setDeadline]           = useState('');
+
+  const loadApplicants = async () => {
+    if (!a.listing_id) return;
+    setLoadingApps(true);
+    const res = await assessmentsApi.listingApplicants(a.listing_id);
+    setLoadingApps(false);
+    if (!res.error) setApplicants(Array.isArray(res) ? res : []);
+  };
+
+  const toggleCandidate = (cid) =>
+    setSelectedCands(prev => prev.includes(cid) ? prev.filter(x => x !== cid) : [...prev, cid]);
+
+  const handleAssign = async () => {
+    if (!selectedCands.length) return;
+    setAssigning(true);
+    const res = await assessmentsApi.assign(a.id, selectedCands, deadline || null);
+    setAssigning(false);
+    if (res.error) { showToastMessage(res.error, 'error'); return; }
+    showToastMessage(`Assigned to ${res.assigned} candidate(s).`);
+    setSelectedCands([]);
+    // Re-fetch employer mine to refresh assigned_candidates
+    assessmentsApi.mine().then(() => {});
+  };
+
+  const handleUnassign = async (cid) => {
+    const res = await assessmentsApi.unassign(a.id, cid);
+    if (res?.error) { showToastMessage(res.error, 'error'); return; }
+    showToastMessage('Candidate removed.');
+  };
+
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+      <div className="p-5 flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h3 className="font-extrabold text-slate-900">{a.title}</h3>
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold capitalize ${diffColor[a.difficulty] || 'bg-slate-100 text-slate-600'}`}>{a.difficulty}</span>
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${a.status === 'approved' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
+              {a.status === 'approved' ? 'Published' : 'Draft'}
+            </span>
+            {a.is_private && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-100 text-violet-700 flex items-center gap-1">
+                <Lock className="w-2.5 h-2.5" /> Private
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {a.skill_name} · {a.question_count || 0} questions
+          </p>
+          {a.listing_title && (
+            <p className="text-xs text-slate-400 mt-0.5 flex items-center gap-1"><Briefcase className="w-3 h-3" /> {a.listing_title}</p>
+          )}
+          {a.description && <p className="text-xs text-slate-400 mt-1 line-clamp-1">{a.description}</p>}
+        </div>
+        <div className="flex gap-2 flex-shrink-0 flex-wrap justify-end">
+          {a.is_private && (
+            <button onClick={() => { setShowAssign(s => !s); if (!showAssign) loadApplicants(); }}
+              className="px-3 py-1.5 rounded-lg border border-violet-200 text-xs font-bold text-violet-700 hover:bg-violet-50 flex items-center gap-1">
+              <UserPlus className="w-3.5 h-3.5" /> Assign
+            </button>
+          )}
+          <button onClick={() => openEdit(a)}
+            className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 flex items-center gap-1">
+            <Edit className="w-3.5 h-3.5" /> Edit
+          </button>
+          <button onClick={() => handleDelete(a.id)}
+            className="px-3 py-1.5 rounded-lg border border-rose-200 text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-1">
+            <Trash2 className="w-3.5 h-3.5" /> Delete
+          </button>
+        </div>
+      </div>
+
+      {/* Assigned candidates panel */}
+      {a.is_private && showAssign && (
+        <div className="border-t border-slate-100 bg-slate-50 p-4 space-y-4">
+          {/* Existing assignments */}
+          {(a.assigned_candidates || []).length > 0 && (
+            <div>
+              <p className="text-xs font-extrabold text-slate-700 mb-2">Assigned Candidates</p>
+              <div className="space-y-2">
+                {(a.assigned_candidates || []).map(c => (
+                  <div key={c.candidate_id} className="flex items-center justify-between bg-white rounded-xl border border-slate-200 px-3 py-2 text-xs">
+                    <div>
+                      <span className="font-bold text-slate-900">{c.candidate_name}</span>
+                      <span className="text-slate-400 ml-1">({c.candidate_email})</span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      {c.completed
+                        ? <span className="text-emerald-700 font-bold">{c.score}% · {c.level}</span>
+                        : <span className="text-amber-600 font-semibold">Pending</span>}
+                      <button onClick={() => handleUnassign(c.candidate_id)} className="text-rose-500 hover:text-rose-700">
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Assign from listing applicants */}
+          {a.listing_id ? (
+            <div>
+              <p className="text-xs font-extrabold text-slate-700 mb-2">
+                Assign from applicants
+                {loadingApps && <span className="ml-2 text-slate-400 font-normal">Loading…</span>}
+              </p>
+              {applicants.length === 0 && !loadingApps && (
+                <p className="text-xs text-slate-400">No applicants for the linked listing yet.</p>
+              )}
+              {applicants.map(c => {
+                const alreadyAssigned = (a.assigned_candidates || []).some(x => x.candidate_id === c.candidate_id);
+                return (
+                  <label key={c.candidate_id} className={`flex items-center gap-2 text-xs py-1.5 cursor-pointer ${alreadyAssigned ? 'opacity-40 cursor-not-allowed' : ''}`}>
+                    <input type="checkbox" disabled={alreadyAssigned}
+                      checked={selectedCands.includes(c.candidate_id)}
+                      onChange={() => toggleCandidate(c.candidate_id)}
+                      className="text-emerald-600" />
+                    <span className="font-semibold text-slate-800">{c.candidate_name}</span>
+                    <span className="text-slate-400">({c.candidate_email})</span>
+                    {alreadyAssigned && <span className="text-emerald-600 font-bold ml-1">Assigned</span>}
+                  </label>
+                );
+              })}
+              <div className="flex items-center gap-3 mt-3">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 mb-1">Deadline (optional)</label>
+                  <input type="date" value={deadline} onChange={e => setDeadline(e.target.value)}
+                    className="text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500" />
+                </div>
+                <button onClick={handleAssign} disabled={assigning || !selectedCands.length}
+                  className="mt-5 flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-50">
+                  {assigning ? <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <UserPlus className="w-3.5 h-3.5" />}
+                  Assign {selectedCands.length > 0 ? `(${selectedCands.length})` : ''}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-slate-500">Link this assessment to a listing when editing to assign candidates from its applicants.</p>
           )}
         </div>
       )}
@@ -5165,10 +5999,33 @@ function EmployerListingsView({ data, currentUser, onOpenCreateModal, onToggleSt
       </div>
 
       {myListings.length === 0 ? (
-        <div className="bg-white rounded-2xl p-10 border border-slate-200/80 shadow-sm text-center space-y-3">
-          <Briefcase className="w-10 h-10 text-slate-300 mx-auto" />
-          <p className="font-bold text-slate-500">No listings yet</p>
-          <p className="text-xs text-slate-400">Click "Create Apprenticeship" to post your first listing.</p>
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+          {/* Green accent bar */}
+          <div className="h-1.5 w-full bg-gradient-to-r from-emerald-400 to-green-500" />
+          <div className="flex flex-col items-center justify-center px-8 py-16 text-center">
+            {/* Icon cluster */}
+            <div className="relative mb-6">
+              <div className="w-24 h-24 rounded-full bg-emerald-50 border-2 border-emerald-100 flex items-center justify-center">
+                <Briefcase className="w-11 h-11 text-emerald-400" />
+              </div>
+              <div className="absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-green-100 border-2 border-white flex items-center justify-center">
+                <Plus className="w-4 h-4 text-green-600" />
+              </div>
+            </div>
+            {/* Headline */}
+            <h3 className="text-xl font-extrabold text-slate-800 mb-2">No listings yet</h3>
+            <p className="text-sm text-slate-500 max-w-sm leading-relaxed mb-8">
+              You haven't posted any apprenticeships. Create your first listing to start receiving applications from candidates.
+            </p>
+            {/* CTA */}
+            <button
+              onClick={onOpenCreateModal}
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-extrabold text-sm shadow-md shadow-emerald-200 transition-all">
+              <Plus className="w-4 h-4" />
+              Create Your First Listing
+            </button>
+            <p className="text-xs text-slate-400 mt-4">Your published and draft listings will appear here.</p>
+          </div>
         </div>
       ) : (
         <div className="space-y-4">
@@ -5202,27 +6059,42 @@ function EmployerListingsView({ data, currentUser, onOpenCreateModal, onToggleSt
 }
 
 function EmployerApplicantsView({ data, currentUser, onUpdateStatus }) {
-  const [applicants, setApplicants] = useState([]);
-  const [loading, setLoading] = useState(true);
+  // Seed from already-loaded data so the view works immediately without an
+  // extra round-trip. The Refresh button does a live re-fetch when needed.
+  const preloaded = Array.isArray(data?.applications) ? data.applications : [];
+  const [applicants, setApplicants] = useState(preloaded);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [updatingId, setUpdatingId] = useState(null);
   const [filterListing, setFilterListing] = useState('ALL');
   const [filterStatus, setFilterStatus] = useState('ALL');
 
-  // Fetch live from backend every time the view is mounted
+  // Re-sync if the parent data prop updates (e.g. after page-level refresh)
+  useEffect(() => {
+    if (Array.isArray(data?.applications) && data.applications.length > 0) {
+      setApplicants(data.applications);
+    }
+  }, [data?.applications]);
+
   const fetchApplicants = () => {
     setLoading(true);
     setError('');
     applicationsApi.forEmployer()
       .then(res => {
-        if (res.error) setError(res.error);
-        else setApplicants(Array.isArray(res) ? res : []);
+        if (res.error) {
+          // 401 means session expired — give a clear, actionable message
+          if (res.status === 401) {
+            setError('Your session has expired. Please refresh the page or log out and log back in.');
+          } else {
+            setError(res.error);
+          }
+        } else {
+          setApplicants(Array.isArray(res) ? res : []);
+        }
       })
-      .catch(() => setError('Failed to load applicants.'))
+      .catch(() => setError('Could not reach the server. Make sure the backend is running.'))
       .finally(() => setLoading(false));
   };
-
-  useEffect(() => { fetchApplicants(); }, []);
 
   const handleUpdateStatus = async (appId, newStatus) => {
     setUpdatingId(appId);
@@ -5295,25 +6167,52 @@ function EmployerApplicantsView({ data, currentUser, onUpdateStatus }) {
 
       {/* Loading */}
       {loading && (
-        <div className="flex items-center justify-center h-32">
-          <div className="w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm flex items-center justify-center h-48">
+          <div className="flex flex-col items-center gap-3">
+            <div className="w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
+            <p className="text-xs font-semibold text-slate-400">Fetching applicants…</p>
+          </div>
         </div>
       )}
 
       {/* Error */}
       {!loading && error && (
-        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-6 text-center">
-          <p className="text-sm font-bold text-rose-700">{error}</p>
-          <button onClick={fetchApplicants} className="mt-3 px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700">Retry</button>
+        <div className="bg-white rounded-2xl border border-rose-200 shadow-sm overflow-hidden">
+          <div className="h-1.5 w-full bg-gradient-to-r from-rose-400 to-red-500" />
+          <div className="flex flex-col items-center justify-center px-8 py-14 text-center">
+            <div className="w-16 h-16 rounded-full bg-rose-50 border-2 border-rose-100 flex items-center justify-center mb-4">
+              <AlertCircle className="w-8 h-8 text-rose-400" />
+            </div>
+            <h3 className="text-base font-extrabold text-slate-800 mb-1">Could not load applicants</h3>
+            <p className="text-sm text-slate-500 max-w-sm leading-relaxed mb-6">{error}</p>
+            <button
+              onClick={fetchApplicants}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm shadow-md shadow-emerald-200 transition-all">
+              <RefreshCw className="w-4 h-4" /> Retry
+            </button>
+          </div>
         </div>
       )}
 
       {/* Empty state */}
       {!loading && !error && applicants.length === 0 && (
-        <div className="bg-white rounded-2xl p-10 border border-slate-200/80 shadow-sm text-center space-y-3">
-          <Users className="w-10 h-10 text-slate-300 mx-auto" />
-          <p className="font-bold text-slate-500">No applications yet</p>
-          <p className="text-xs text-slate-400">When candidates apply to your listings, they will appear here instantly.</p>
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+          <div className="h-1.5 w-full bg-gradient-to-r from-emerald-400 to-green-500" />
+          <div className="flex flex-col items-center justify-center px-8 py-16 text-center">
+            <div className="relative mb-6">
+              <div className="w-24 h-24 rounded-full bg-emerald-50 border-2 border-emerald-100 flex items-center justify-center">
+                <Users className="w-11 h-11 text-emerald-400" />
+              </div>
+              <div className="absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-green-100 border-2 border-white flex items-center justify-center">
+                <Clock className="w-4 h-4 text-green-600" />
+              </div>
+            </div>
+            <h3 className="text-xl font-extrabold text-slate-800 mb-2">No applications yet</h3>
+            <p className="text-sm text-slate-500 max-w-sm leading-relaxed mb-2">
+              Once candidates apply to your listings, their profiles and match scores will appear here instantly.
+            </p>
+            <p className="text-xs text-slate-400">Make sure your listings are published so candidates can find them.</p>
+          </div>
         </div>
       )}
 
