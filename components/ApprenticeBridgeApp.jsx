@@ -5448,6 +5448,7 @@ function EmployerAssessmentsView({ data, currentUser, onSaved, showToastMessage 
                 openEdit={openEdit}
                 handleDelete={handleDelete}
                 showToastMessage={showToastMessage}
+                onSaved={onSaved}
               />
             ))
           )}
@@ -5457,13 +5458,16 @@ function EmployerAssessmentsView({ data, currentUser, onSaved, showToastMessage 
   );
 }
 
-function AssessmentCard({ a, data, currentUser, diffColor, openEdit, handleDelete, showToastMessage }) {
+function AssessmentCard({ a, data, currentUser, diffColor, openEdit, handleDelete, showToastMessage, onSaved }) {
   const [showAssign, setShowAssign]       = useState(false);
+  const [showMonitor, setShowMonitor]     = useState(false);
   const [applicants, setApplicants]       = useState([]);
   const [loadingApps, setLoadingApps]     = useState(false);
   const [selectedCands, setSelectedCands] = useState([]);
   const [assigning, setAssigning]         = useState(false);
   const [deadline, setDeadline]           = useState('');
+  const [reviewing, setReviewing]         = useState({});
+  const [evaluating, setEvaluating]       = useState({});
 
   const loadApplicants = async () => {
     if (!a.listing_id) return;
@@ -5523,6 +5527,12 @@ function AssessmentCard({ a, data, currentUser, diffColor, openEdit, handleDelet
             <button onClick={() => { setShowAssign(s => !s); if (!showAssign) loadApplicants(); }}
               className="px-3 py-1.5 rounded-lg border border-violet-200 text-xs font-bold text-violet-700 hover:bg-violet-50 flex items-center gap-1">
               <UserPlus className="w-3.5 h-3.5" /> Assign
+            </button>
+          )}
+          {a.is_private && (a.assigned_candidates || []).length > 0 && (
+            <button onClick={() => setShowMonitor(s => !s)}
+              className="px-3 py-1.5 rounded-lg border border-sky-200 text-xs font-bold text-sky-700 hover:bg-sky-50 flex items-center gap-1">
+              <BarChart2 className="w-3.5 h-3.5" /> Monitor
             </button>
           )}
           <button onClick={() => openEdit(a)}
@@ -5603,6 +5613,140 @@ function AssessmentCard({ a, data, currentUser, diffColor, openEdit, handleDelet
             </div>
           ) : (
             <p className="text-xs text-slate-500">Link this assessment to a listing when editing to assign candidates from its applicants.</p>
+          )}
+        </div>
+      )}
+
+      {/* Monitoring Dashboard */}
+      {a.is_private && showMonitor && (a.assigned_candidates || []).length > 0 && (
+        <div className="border-t border-slate-100 bg-sky-50/50 p-4 space-y-4">
+          <div className="flex items-center justify-between">
+            <h4 className="text-sm font-extrabold text-slate-900">Candidate Monitoring Dashboard</h4>
+            <button
+              onClick={async () => { await assessmentsApi.mine(); if (onSaved) onSaved(); }}
+              className="px-3 py-1.5 rounded-lg border border-sky-200 text-xs font-bold text-sky-700 hover:bg-sky-100 flex items-center gap-1">
+              <RefreshCw className="w-3 h-3" /> Refresh
+            </button>
+          </div>
+
+          {/* Candidate rows */}
+          <div className="space-y-2">
+            {(a.assigned_candidates || []).map(c => {
+              const statusLabel = c.completed ? 'Completed' : (c.started_at ? 'In Progress' : 'Not Started');
+              const statusCls   = c.completed ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : (c.started_at ? 'text-amber-700 bg-amber-50 border-amber-200' : 'text-slate-500 bg-slate-100 border-slate-200');
+              const timeFmt     = c.time_taken_seconds ? `${Math.floor(c.time_taken_seconds / 60)}m ${c.time_taken_seconds % 60}s` : '—';
+              return (
+                <div key={c.candidate_id} className="bg-white rounded-xl border border-slate-200 p-3 space-y-1">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div>
+                      <span className="font-bold text-slate-900 text-xs">{c.candidate_name}</span>
+                      <span className="text-slate-400 text-xs ml-1">({c.candidate_email})</span>
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusCls}`}>{statusLabel}</span>
+                      {c.completed && <span className="text-xs font-bold text-emerald-700">{c.score}% · {c.level}</span>}
+                      {!c.completed && <span className="text-xs text-slate-400">—</span>}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-4 text-[11px] text-slate-500 flex-wrap">
+                    <span>Attempts: <span className="font-bold text-slate-700">{c.attempts_used || 0} / {a.max_attempts || 3}</span></span>
+                    <span>Time: <span className="font-semibold text-slate-700">{timeFmt}</span></span>
+                    {c.violation_count > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-bold text-[10px] border border-amber-200">⚠ {c.violation_count} warnings</span>
+                    )}
+                    {c.is_flagged && (
+                      <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold text-[10px] border border-rose-200">🚩 Flagged</span>
+                    )}
+                    {c.employer_verdict === 'approved' && (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[10px] border border-emerald-200">✓ Approved</span>
+                    )}
+                    {c.employer_verdict === 'rejected' && (
+                      <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold text-[10px] border border-rose-200">✗ Rejected</span>
+                    )}
+                  </div>
+                  {/* Grant extra attempt for completed candidates (non-flagged path) */}
+                  {c.completed && c.latest_attempt_id && (
+                    <div className="pt-1">
+                      <button
+                        disabled={!!evaluating[c.latest_attempt_id]}
+                        onClick={async () => {
+                          setEvaluating(ev => ({ ...ev, [c.latest_attempt_id]: true }));
+                          await assessmentsApi.reviewAttempt(a.id, c.latest_attempt_id, 'approved', true);
+                          setEvaluating(ev => ({ ...ev, [c.latest_attempt_id]: false }));
+                          if (onSaved) onSaved();
+                        }}
+                        className="text-[10px] font-bold text-sky-700 hover:text-sky-900 underline disabled:opacity-50">
+                        Grant Extra Attempt
+                      </button>
+                      {' · '}
+                      <button
+                        disabled={!!evaluating[c.latest_attempt_id + '_eval']}
+                        onClick={async () => {
+                          setEvaluating(ev => ({ ...ev, [c.latest_attempt_id + '_eval']: true }));
+                          await assessmentsApi.evaluateAttempt(a.id, c.latest_attempt_id);
+                          setEvaluating(ev => ({ ...ev, [c.latest_attempt_id + '_eval']: false }));
+                          if (onSaved) onSaved();
+                        }}
+                        className="text-[10px] font-bold text-violet-700 hover:text-violet-900 underline disabled:opacity-50">
+                        {evaluating[c.latest_attempt_id + '_eval'] ? 'Evaluating…' : 'Evaluate Answers with AI'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Flagged attempts review */}
+          {(a.assigned_candidates || []).some(c => c.is_flagged && !c.employer_reviewed) && (
+            <div className="space-y-2">
+              <h5 className="text-xs font-extrabold text-rose-700">Flagged Attempts Requiring Review</h5>
+              {(a.assigned_candidates || []).filter(c => c.is_flagged && !c.employer_reviewed).map(c => (
+                <div key={c.candidate_id} className="bg-white rounded-xl border border-rose-200 p-3 space-y-2">
+                  <div className="text-xs">
+                    <span className="font-bold text-slate-900">{c.candidate_name}</span>
+                    <span className="text-slate-500 ml-1">· Attempt {c.attempt_number} · Score: {c.score ?? '—'}% · {c.violation_count} violation(s)</span>
+                  </div>
+                  {c.flagged_reason && <p className="text-[11px] text-rose-600">{c.flagged_reason}</p>}
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <button
+                      disabled={!!reviewing[c.latest_attempt_id]}
+                      onClick={async () => {
+                        setReviewing(r => ({ ...r, [c.latest_attempt_id]: true }));
+                        await assessmentsApi.reviewAttempt(a.id, c.latest_attempt_id, 'approved', false);
+                        setReviewing(r => ({ ...r, [c.latest_attempt_id]: false }));
+                        if (onSaved) onSaved();
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-50">
+                      {reviewing[c.latest_attempt_id] ? 'Saving…' : 'Approve'}
+                    </button>
+                    <button
+                      disabled={!!reviewing[c.latest_attempt_id]}
+                      onClick={async () => {
+                        setReviewing(r => ({ ...r, [c.latest_attempt_id]: true }));
+                        await assessmentsApi.reviewAttempt(a.id, c.latest_attempt_id, 'rejected', false);
+                        setReviewing(r => ({ ...r, [c.latest_attempt_id]: false }));
+                        if (onSaved) onSaved();
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 disabled:opacity-50">
+                      Reject
+                    </button>
+                    <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 cursor-pointer">
+                      <input type="checkbox"
+                        onChange={async (e) => {
+                          if (!e.target.checked) return;
+                          setReviewing(r => ({ ...r, [c.latest_attempt_id + '_extra']: true }));
+                          await assessmentsApi.reviewAttempt(a.id, c.latest_attempt_id, 'approved', true);
+                          setReviewing(r => ({ ...r, [c.latest_attempt_id + '_extra']: false }));
+                          if (onSaved) onSaved();
+                        }}
+                        className="text-emerald-600" />
+                      Grant extra attempt
+                    </label>
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
         </div>
       )}

@@ -1,0 +1,1 @@
+GAP 2 complete. Added showMonitor/reviewing/evaluating state to AssessmentCard, Monitor button in action row, full Candidate Monitoring Dashboard JSX (candidate rows + flagged review panel) inside the outer wrapper, onSaved prop wired through. Build passes (compiled successfully in 35.3s).
