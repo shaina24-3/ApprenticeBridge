@@ -1,0 +1,12 @@
+gap3 complete
+
+Backend: POST /{assessment_id}/evaluate endpoint added to app/routers/assessments.py (line 827).
+  - Requires employer or admin role.
+  - MCQ answers scored by exact match; short/theory answers scored 0.0-1.0 via Gemini API (fallback 0.5).
+  - Updates attempt.score and attempt.level in the database.
+
+Frontend: evaluateAttempt() added to assessmentsApi in lib/api.js (line 280).
+  - Calls POST /assessments/{assessmentId}/evaluate?attempt_id={attemptId}
+  - Uses 60-second timeout for the AI call.
+
+All required imports (json, httpx, require_roles, get_current_user, AssessmentAttempt, AssessmentQuestion) were already present.
