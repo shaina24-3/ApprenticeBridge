@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '@/lib/AuthContext';
@@ -9,7 +9,8 @@ import {
   Upload, Eye, Trash2, Edit, HelpCircle, Layers, CheckSquare, Zap, Lock, LogOut,
   Menu, Home, TrendingUp, FileSearch, Target, ArrowUpRight, UserPlus, ChevronDown,
   BadgeCheck, BookMarked, Fingerprint, Info, Star, GraduationCap, Bookmark,
-  ChevronUp, Bot, ShieldAlert, Hash, Share, Download, ClipboardList
+  ChevronUp, Bot, ShieldAlert, Hash, Share, Download, ClipboardList,
+  Video, VideoOff, Mic, MicOff, Monitor, MonitorOff, PhoneOff, Radio, MessageSquare, Camera, CameraOff
 } from 'lucide-react';
 
 import apiFetch, {
@@ -23,6 +24,7 @@ import apiFetch, {
   skillsApi,
   resumeApi,
   aiApi,
+  vivaApi,
 } from '@/lib/api';
 
 
@@ -672,6 +674,7 @@ export default function ApprenticeBridgeApp({ realUser, authLoading, onLogout, i
                   <SidebarNavItem active={activeTab === 'apprenticeships'} onClick={() => setActiveTab('apprenticeships')} icon={<Briefcase className="w-4 h-4" />} label="Find Apprenticeships" />
                   <SidebarNavItem active={activeTab === 'assessments'} onClick={() => setActiveTab('assessments')} icon={<Award className="w-4 h-4" />} label="Skill Assessments" />
                   <SidebarNavItem active={activeTab === 'assigned-assessments'} onClick={() => setActiveTab('assigned-assessments')} icon={<ClipboardList className="w-4 h-4" />} label="My Assigned Assessments" />
+                  <SidebarNavItem active={activeTab === 'my-viva'} onClick={() => setActiveTab('my-viva')} icon={<Video className="w-4 h-4" />} label="My Interviews" />
                   <SidebarNavItem active={activeTab === 'evidence'} onClick={() => setActiveTab('evidence')} icon={<FileCheck className="w-4 h-4" />} label="Evidence Locker" />
                   <SidebarNavItem active={activeTab === 'applications'} onClick={() => setActiveTab('applications')} icon={<FileText className="w-4 h-4" />} label="My Applications" />
                   <SidebarNavItem active={activeTab === 'analytics'} onClick={() => setActiveTab('analytics')} icon={<TrendingUp className="w-4 h-4" />} label="Performance Analytics" />
@@ -689,6 +692,7 @@ export default function ApprenticeBridgeApp({ realUser, authLoading, onLogout, i
                   <SidebarNavItem active={activeTab === 'completions'} onClick={() => setActiveTab('completions')} icon={<CheckSquare className="w-4 h-4" />} label="Apprenticeship Completion" />
                   <SidebarNavItem active={activeTab === 'employer-assessments'} onClick={() => setActiveTab('employer-assessments')} icon={<Award className="w-4 h-4" />} label="Manage Assessments" />
                   <SidebarNavItem active={activeTab === 'employer-profile'} onClick={() => setActiveTab('employer-profile')} icon={<Building className="w-4 h-4" />} label="Employer Profile" />
+                  <SidebarNavItem active={activeTab === 'live-viva'} onClick={() => setActiveTab('live-viva')} icon={<Video className="w-4 h-4" />} label="Live Viva / Interviews" />
                 </>
               )}
 
@@ -739,6 +743,7 @@ export default function ApprenticeBridgeApp({ realUser, authLoading, onLogout, i
                     <SidebarNavItem active={activeTab === 'apprenticeships'} onClick={() => { setActiveTab('apprenticeships'); setMobileSidebarOpen(false); }} icon={<Briefcase className="w-4 h-4" />} label="Find Apprenticeships" />
                     <SidebarNavItem active={activeTab === 'assessments'} onClick={() => { setActiveTab('assessments'); setMobileSidebarOpen(false); }} icon={<Award className="w-4 h-4" />} label="Skill Assessments" />
                     <SidebarNavItem active={activeTab === 'assigned-assessments'} onClick={() => { setActiveTab('assigned-assessments'); setMobileSidebarOpen(false); }} icon={<ClipboardList className="w-4 h-4" />} label="My Assigned Assessments" />
+                    <SidebarNavItem active={activeTab === 'my-viva'} onClick={() => { setActiveTab('my-viva'); setMobileSidebarOpen(false); }} icon={<Video className="w-4 h-4" />} label="My Interviews" />
                     <SidebarNavItem active={activeTab === 'evidence'} onClick={() => { setActiveTab('evidence'); setMobileSidebarOpen(false); }} icon={<FileCheck className="w-4 h-4" />} label="Evidence Locker" />
                     <SidebarNavItem active={activeTab === 'applications'} onClick={() => { setActiveTab('applications'); setMobileSidebarOpen(false); }} icon={<FileText className="w-4 h-4" />} label="My Applications" />
                     <SidebarNavItem active={activeTab === 'analytics'} onClick={() => { setActiveTab('analytics'); setMobileSidebarOpen(false); }} icon={<TrendingUp className="w-4 h-4" />} label="Performance Analytics" />
@@ -755,6 +760,7 @@ export default function ApprenticeBridgeApp({ realUser, authLoading, onLogout, i
                     <SidebarNavItem active={activeTab === 'completions'} onClick={() => { setActiveTab('completions'); setMobileSidebarOpen(false); }} icon={<CheckSquare className="w-4 h-4" />} label="Apprenticeship Completion" />
                     <SidebarNavItem active={activeTab === 'employer-assessments'} onClick={() => { setActiveTab('employer-assessments'); setMobileSidebarOpen(false); }} icon={<Award className="w-4 h-4" />} label="Manage Assessments" />
                     <SidebarNavItem active={activeTab === 'employer-profile'} onClick={() => { setActiveTab('employer-profile'); setMobileSidebarOpen(false); }} icon={<Building className="w-4 h-4" />} label="Employer Profile" />
+                    <SidebarNavItem active={activeTab === 'live-viva'} onClick={() => { setActiveTab('live-viva'); setMobileSidebarOpen(false); }} icon={<Video className="w-4 h-4" />} label="Live Viva / Interviews" />
                   </>
                 )}
                 {currentUser.role === 'ADMIN' && (
@@ -864,6 +870,10 @@ export default function ApprenticeBridgeApp({ realUser, authLoading, onLogout, i
 
               {activeTab === 'assigned-assessments' && (
                 <CandidateAssignedAssessmentsView currentUser={currentUser} />
+              )}
+
+              {activeTab === 'my-viva' && (
+                <CandidateVivaView currentUser={currentUser} showToastMessage={showToastMessage} />
               )}
 
               {activeTab === 'analytics' && (
@@ -983,6 +993,10 @@ export default function ApprenticeBridgeApp({ realUser, authLoading, onLogout, i
                     showToastMessage('Photo updated!');
                   }}
                 />
+              )}
+
+              {activeTab === 'live-viva' && (
+                <VivaLiveDashboardView data={data} currentUser={currentUser} showToastMessage={showToastMessage} />
               )}
             </>
           )}
@@ -6867,6 +6881,849 @@ function UploadEvidenceModal({ onClose, onSubmit }) {
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+function LiveVivaRoomView({ sessionId, currentUser, role, onEnd, showToastMessage }) {
+  const localVideoRef = useRef(null);
+  const remoteVideoRef = useRef(null);
+  const screenShareRef = useRef(null);
+  const wsRef = useRef(null);
+  const pcRef = useRef(null);
+  const localStreamRef = useRef(null);
+  const screenStreamRef = useRef(null);
+  const timerRef = useRef(null);
+
+  const [elapsed, setElapsed] = useState(0);
+  const [micEnabled, setMicEnabled] = useState(true);
+  const [camEnabled, setCamEnabled] = useState(true);
+  const [connected, setPeerConnected] = useState(false);
+  const [monitoringEvents, setMonitoringEvents] = useState([]);
+  const [screenShareActive, setScreenShareActive] = useState(false);
+  const [warningLevel, setWarningLevel] = useState(0);
+  const [wsStatus, setWsStatus] = useState('connecting');
+
+  const isEmployer = role === 'employer';
+
+  const formatTime = (secs) => {
+    const m = Math.floor(secs / 60).toString().padStart(2, '0');
+    const s = (secs % 60).toString().padStart(2, '0');
+    return `${m}:${s}`;
+  };
+
+  const sendWsMessage = (msg) => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify(msg));
+    }
+  };
+
+  const addMonitoringEvent = (eventType, severity, details) => {
+    const evt = { event_type: eventType, severity, details, recorded_at: new Date().toISOString() };
+    setMonitoringEvents(prev => [evt, ...prev].slice(0, 50));
+    sendWsMessage({ type: 'monitoring_event', data: { event_type: eventType, severity, details } });
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const init = async () => {
+      try {
+        const { vivaApi } = await import('@/lib/api');
+        const tokenData = await vivaApi.getWsToken(sessionId);
+        if (cancelled) return;
+
+        const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+        const wsBase = apiBase.replace(/^https/, 'wss').replace(/^http/, 'ws');
+        const wsUrl = `${wsBase}/viva/ws/${sessionId}?token=${tokenData.token}`;
+
+        const pc = new RTCPeerConnection({
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' },
+          ],
+        });
+        pcRef.current = pc;
+
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        localStreamRef.current = stream;
+        if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+        stream.getTracks().forEach(track => pc.addTrack(track, stream));
+
+        pc.ontrack = (evt) => {
+          if (remoteVideoRef.current && evt.streams[0]) {
+            remoteVideoRef.current.srcObject = evt.streams[0];
+          }
+        };
+
+        pc.onicecandidate = (evt) => {
+          if (evt.candidate) {
+            sendWsMessage({ type: 'ice-candidate', candidate: evt.candidate });
+          }
+        };
+
+        const ws = new WebSocket(wsUrl);
+        wsRef.current = ws;
+
+        ws.onopen = () => {
+          setWsStatus('connected');
+          if (isEmployer) {
+            pc.createOffer().then(offer => {
+              pc.setLocalDescription(offer);
+              sendWsMessage({ type: 'offer', sdp: offer.sdp, sdpType: 'offer' });
+            });
+          }
+        };
+
+        ws.onclose = () => setWsStatus('disconnected');
+
+        ws.onmessage = async (event) => {
+          const msg = JSON.parse(event.data);
+
+          if (msg.type === 'peer_joined') {
+            setPeerConnected(true);
+            showToastMessage('Peer connected', 'success');
+          } else if (msg.type === 'peer_left') {
+            setPeerConnected(false);
+            showToastMessage('Peer disconnected', 'warning');
+          } else if (msg.type === 'session_ended') {
+            showToastMessage('Interview ended', 'info');
+            onEnd();
+          } else if (msg.type === 'offer' && !isEmployer) {
+            await pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp: msg.sdp }));
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            sendWsMessage({ type: 'answer', sdp: answer.sdp, sdpType: 'answer' });
+          } else if (msg.type === 'answer' && isEmployer) {
+            await pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: msg.sdp }));
+          } else if (msg.type === 'ice-candidate' && msg.candidate) {
+            try { await pc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (e) {}
+          } else if (msg.type === 'control' && msg.action === 'screen_share_started') {
+            showToastMessage('Candidate started screen sharing', 'success');
+            setScreenShareActive(true);
+          } else if (msg.type === 'control' && msg.action === 'screen_share_stopped') {
+            showToastMessage('Screen sharing stopped', 'warning');
+            setScreenShareActive(false);
+          } else if (msg.type === 'monitoring_event' && isEmployer) {
+            const d = msg.data || {};
+            setMonitoringEvents(prev => [{ ...d, recorded_at: new Date().toISOString() }, ...prev].slice(0, 50));
+          } else if (msg.type === 'warning' && !isEmployer) {
+            const level = msg.level || 1;
+            setWarningLevel(level);
+            showToastMessage(`Warning ${level}/3: ${msg.message}`, 'warning');
+          }
+        };
+
+        timerRef.current = setInterval(() => setElapsed(e => e + 1), 1000);
+
+        if (!isEmployer) {
+          try {
+            const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+            screenStreamRef.current = screenStream;
+            if (screenShareRef.current) screenShareRef.current.srcObject = screenStream;
+            screenStream.getTracks().forEach(track => pc.addTrack(track, screenStream));
+            setScreenShareActive(true);
+            sendWsMessage({ type: 'control', action: 'screen_share_started' });
+            screenStream.getVideoTracks()[0].onended = () => {
+              setScreenShareActive(false);
+              sendWsMessage({ type: 'control', action: 'screen_share_stopped' });
+              addMonitoringEvent('screen_share_stopped', 2, 'Candidate stopped screen sharing');
+              showToastMessage('Screen sharing stopped. Please resume.', 'warning');
+            };
+          } catch (e) {
+            showToastMessage('Screen sharing required. Please allow screen access.', 'warning');
+          }
+        }
+      } catch (err) {
+        showToastMessage('Failed to initialize interview: ' + err.message, 'error');
+      }
+    };
+
+    init();
+
+    return () => {
+      cancelled = true;
+      clearInterval(timerRef.current);
+      localStreamRef.current?.getTracks().forEach(t => t.stop());
+      screenStreamRef.current?.getTracks().forEach(t => t.stop());
+      pcRef.current?.close();
+      wsRef.current?.close();
+    };
+  }, [sessionId]);
+
+  const toggleMic = () => {
+    const track = localStreamRef.current?.getAudioTracks()[0];
+    if (track) { track.enabled = !track.enabled; setMicEnabled(track.enabled); }
+  };
+
+  const toggleCam = () => {
+    const track = localStreamRef.current?.getVideoTracks()[0];
+    if (track) { track.enabled = !track.enabled; setCamEnabled(track.enabled); }
+  };
+
+  const handleEndInterview = async () => {
+    sendWsMessage({ type: 'end_session' });
+    try {
+      const { vivaApi } = await import('@/lib/api');
+      await vivaApi.endSession(sessionId);
+    } catch (e) {}
+    onEnd();
+  };
+
+  const warningColors = ['', 'bg-amber-500', 'bg-orange-500', 'bg-rose-600'];
+  const warningMessages = ['', 'Warning 1/3: Please look at the screen.', 'Warning 2/3: Continued behavior may flag your interview.', 'Warning 3/3: Interview flagged for employer review.'];
+
+  return (
+    <div className="fixed inset-0 bg-gray-900 z-50 flex flex-col">
+      <div className="bg-gray-800 text-gray-300 text-xs px-4 py-2 flex items-center gap-2">
+        <ShieldAlert className="w-3 h-3 text-amber-400" />
+        <span>This interview session uses camera monitoring. No video or audio is recorded or retained by ApprenticeBridge.</span>
+        <span className={`ml-auto px-2 py-0.5 rounded text-xs font-medium ${wsStatus === 'connected' ? 'bg-green-700 text-green-100' : 'bg-red-700 text-red-100'}`}>
+          {wsStatus === 'connected' ? 'Connected' : wsStatus === 'connecting' ? 'Connecting...' : 'Disconnected'}
+        </span>
+      </div>
+
+      {warningLevel > 0 && !isEmployer && (
+        <div className={`${warningColors[warningLevel]} text-white text-sm font-medium px-4 py-2 flex items-center gap-2`}>
+          <AlertCircle className="w-4 h-4" />
+          {warningMessages[warningLevel]}
+          <button onClick={() => setWarningLevel(0)} className="ml-auto text-white opacity-70 hover:opacity-100"><X className="w-4 h-4" /></button>
+        </div>
+      )}
+
+      <div className="flex flex-1 overflow-hidden">
+        <div className="flex-1 flex flex-col p-4 gap-4">
+          <div className="flex gap-4 flex-1">
+            <div className="flex-1 bg-gray-800 rounded-xl relative overflow-hidden">
+              <video ref={remoteVideoRef} autoPlay playsInline className="w-full h-full object-cover" />
+              {!connected && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-400">
+                  <Video className="w-12 h-12 mb-2 opacity-30" />
+                  <span className="text-sm">{isEmployer ? 'Waiting for candidate...' : 'Waiting for employer...'}</span>
+                </div>
+              )}
+              <div className="absolute bottom-2 left-2 bg-black bg-opacity-50 text-white text-xs px-2 py-1 rounded">
+                {isEmployer ? 'Candidate' : 'Employer'}
+              </div>
+            </div>
+
+            <div className="w-72 flex flex-col gap-4">
+              <div className="bg-gray-800 rounded-xl relative overflow-hidden h-40">
+                <video ref={localVideoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+                <div className="absolute bottom-2 left-2 bg-black bg-opacity-50 text-white text-xs px-2 py-1 rounded">You</div>
+              </div>
+
+              {(isEmployer || screenShareActive) && (
+                <div className="bg-gray-800 rounded-xl relative overflow-hidden h-40">
+                  <video ref={screenShareRef} autoPlay playsInline className="w-full h-full object-contain" />
+                  <div className="absolute bottom-2 left-2 bg-black bg-opacity-50 text-white text-xs px-2 py-1 rounded flex items-center gap-1">
+                    <Monitor className="w-3 h-3" /> Screen
+                    {!screenShareActive && <span className="text-red-400 ml-1">(stopped)</span>}
+                  </div>
+                </div>
+              )}
+
+              <div className="bg-gray-800 rounded-xl p-3 flex items-center gap-2">
+                <Clock className="w-4 h-4 text-green-400" />
+                <span className="text-white font-mono text-lg">{formatTime(elapsed)}</span>
+                {connected && <span className="ml-auto text-xs text-green-400 flex items-center gap-1"><Radio className="w-3 h-3" /> Live</span>}
+              </div>
+
+              {isEmployer && (
+                <div className="bg-gray-800 rounded-xl p-3 flex-1 overflow-hidden flex flex-col">
+                  <div className="text-xs font-medium text-gray-300 mb-2 flex items-center gap-1">
+                    <Eye className="w-3 h-3" /> Monitoring Events
+                  </div>
+                  <div className="overflow-y-auto flex-1 space-y-1">
+                    {monitoringEvents.length === 0 && <p className="text-gray-500 text-xs">No events yet</p>}
+                    {monitoringEvents.map((e, i) => (
+                      <div key={i} className={`text-xs px-2 py-1 rounded ${e.severity >= 3 ? 'bg-red-900 text-red-200' : e.severity === 2 ? 'bg-amber-900 text-amber-200' : 'bg-gray-700 text-gray-300'}`}>
+                        <span className="font-medium">{e.event_type}</span> -- {e.details || ''}
+                        <div className="text-gray-400">{new Date(e.recorded_at).toLocaleTimeString()}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-center gap-4 py-2">
+            <button
+              onClick={toggleMic}
+              className={`p-3 rounded-full ${micEnabled ? 'bg-gray-700 hover:bg-gray-600' : 'bg-red-600 hover:bg-red-700'} text-white`}
+              title={micEnabled ? 'Mute microphone' : 'Unmute microphone'}
+            >
+              {micEnabled ? <Mic className="w-5 h-5" /> : <MicOff className="w-5 h-5" />}
+            </button>
+            <button
+              onClick={toggleCam}
+              className={`p-3 rounded-full ${camEnabled ? 'bg-gray-700 hover:bg-gray-600' : 'bg-red-600 hover:bg-red-700'} text-white`}
+              title={camEnabled ? 'Disable camera' : 'Enable camera'}
+            >
+              {camEnabled ? <Camera className="w-5 h-5" /> : <CameraOff className="w-5 h-5" />}
+            </button>
+            {!isEmployer && (
+              <button
+                onClick={async () => {
+                  try {
+                    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+                    screenStreamRef.current = stream;
+                    if (screenShareRef.current) screenShareRef.current.srcObject = stream;
+                    setScreenShareActive(true);
+                    sendWsMessage({ type: 'control', action: 'screen_share_started' });
+                  } catch (e) {}
+                }}
+                className={`p-3 rounded-full ${screenShareActive ? 'bg-green-700 hover:bg-green-800' : 'bg-gray-700 hover:bg-gray-600'} text-white`}
+                title={screenShareActive ? 'Screen sharing active' : 'Start screen sharing'}
+              >
+                {screenShareActive ? <Monitor className="w-5 h-5" /> : <MonitorOff className="w-5 h-5" />}
+              </button>
+            )}
+            <button
+              onClick={handleEndInterview}
+              className="px-6 py-3 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center gap-2 font-medium"
+            >
+              <PhoneOff className="w-5 h-5" /> End Interview
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function VivaLiveDashboardView({ data, currentUser, showToastMessage }) {
+  const [activeVivaTab, setActiveVivaTab] = useState('manage');
+  const [shortlisted, setShortlisted] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [selectedListing, setSelectedListing] = useState('');
+  const [applicants, setApplicants] = useState([]);
+  const [applicantsLoading, setApplicantsLoading] = useState(false);
+  const [activeVivaSession, setActiveVivaSession] = useState(null);
+  const [reportPanel, setReportPanel] = useState(null);
+  const [reportForm, setReportForm] = useState({ technical_rating: 0, communication_rating: 0, problem_solving_rating: 0, employer_feedback: '', final_decision: '' });
+  const [aiSummary, setAiSummary] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [scheduleForm, setScheduleForm] = useState({});
+  const [savingReport, setSavingReport] = useState(false);
+
+  const myListings = (data?.apprenticeships || []).filter(l => l.employer_id === currentUser?.id || currentUser?.role === 'employer');
+
+  const fetchShortlisted = async () => {
+    setLoading(true);
+    try {
+      const { vivaApi } = await import('@/lib/api');
+      const list = await vivaApi.getShortlisted();
+      setShortlisted(list);
+    } catch (e) {
+      showToastMessage('Failed to load shortlisted candidates', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { fetchShortlisted(); }, []);
+
+  const fetchApplicants = async (listingId) => {
+    if (!listingId) return;
+    setApplicantsLoading(true);
+    try {
+      const { vivaApi } = await import('@/lib/api');
+      const list = await vivaApi.getListingApplicants(listingId);
+      setApplicants(list);
+    } catch (e) {
+      showToastMessage('Failed to load applicants', 'error');
+    } finally {
+      setApplicantsLoading(false);
+    }
+  };
+
+  const handleShortlist = async (candidateId) => {
+    try {
+      const { vivaApi } = await import('@/lib/api');
+      await vivaApi.shortlistCandidate(candidateId, parseInt(selectedListing), '');
+      showToastMessage('Candidate shortlisted for viva', 'success');
+      fetchApplicants(selectedListing);
+      fetchShortlisted();
+    } catch (e) {
+      showToastMessage(e.message || 'Failed to shortlist', 'error');
+    }
+  };
+
+  const handleSchedule = async (shortlistId) => {
+    const scheduledAt = scheduleForm[shortlistId];
+    try {
+      const { vivaApi } = await import('@/lib/api');
+      await vivaApi.scheduleSession(shortlistId, scheduledAt || null);
+      showToastMessage('Interview scheduled', 'success');
+      fetchShortlisted();
+      setScheduleForm(prev => { const n = { ...prev }; delete n[shortlistId]; return n; });
+    } catch (e) {
+      showToastMessage(e.message || 'Failed to schedule', 'error');
+    }
+  };
+
+  const openReportPanel = async (session) => {
+    setReportPanel(session);
+    setAiSummary(session.report?.ai_summary || '');
+    setReportForm({
+      technical_rating: session.report?.technical_rating || 0,
+      communication_rating: session.report?.communication_rating || 0,
+      problem_solving_rating: session.report?.problem_solving_rating || 0,
+      employer_feedback: session.report?.employer_feedback || '',
+      final_decision: session.report?.final_decision || '',
+    });
+  };
+
+  const handleSaveReport = async () => {
+    if (!reportPanel) return;
+    setSavingReport(true);
+    try {
+      const { vivaApi } = await import('@/lib/api');
+      if (reportPanel.report?.id) {
+        await vivaApi.updateReport(reportPanel.session_id, reportForm);
+      } else {
+        await vivaApi.createReport(reportPanel.session_id, reportForm);
+      }
+      showToastMessage('Report saved', 'success');
+      fetchShortlisted();
+      setReportPanel(null);
+    } catch (e) {
+      showToastMessage('Failed to save report', 'error');
+    } finally {
+      setSavingReport(false);
+    }
+  };
+
+  const handleGenerateAiSummary = async () => {
+    if (!reportPanel) return;
+    setAiLoading(true);
+    try {
+      const { vivaApi } = await import('@/lib/api');
+      const result = await vivaApi.generateAiSummary(reportPanel.session_id);
+      setAiSummary(result.ai_summary);
+      showToastMessage('AI summary generated', 'success');
+    } catch (e) {
+      showToastMessage('Failed to generate AI summary', 'error');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const StarRating = ({ value, onChange, max = 5 }) => (
+    <div className="flex gap-1">
+      {Array.from({ length: max }, (_, i) => (
+        <button key={i} onClick={() => onChange(i + 1)} className={`text-xl ${i < value ? 'text-yellow-400' : 'text-gray-300'}`}>&#9733;</button>
+      ))}
+    </div>
+  );
+
+  if (activeVivaSession) {
+    return (
+      <LiveVivaRoomView
+        sessionId={activeVivaSession.session_id}
+        currentUser={currentUser}
+        role="employer"
+        onEnd={() => { setActiveVivaSession(null); fetchShortlisted(); }}
+        showToastMessage={showToastMessage}
+      />
+    );
+  }
+
+  const statusColors = { scheduled: 'bg-blue-100 text-blue-800', active: 'bg-green-100 text-green-800', completed: 'bg-gray-100 text-gray-700', cancelled: 'bg-red-100 text-red-700' };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-2xl font-bold text-gray-900">Live Viva / Interviews</h2>
+          <p className="text-gray-500 text-sm mt-1">Manage Round 2 viva interviews for shortlisted candidates</p>
+        </div>
+        <button onClick={fetchShortlisted} className="flex items-center gap-2 px-3 py-2 text-sm border border-gray-200 rounded-lg hover:bg-gray-50">
+          <RefreshCw className="w-4 h-4" /> Refresh
+        </button>
+      </div>
+
+      <div className="flex border-b border-gray-200">
+        {[{ key: 'manage', label: 'Manage Interviews' }, { key: 'shortlist', label: 'Shortlist Candidates' }].map(t => (
+          <button key={t.key} onClick={() => setActiveVivaTab(t.key)}
+            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${activeVivaTab === t.key ? 'border-green-500 text-green-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {activeVivaTab === 'shortlist' && (
+        <div className="space-y-4">
+          <div className="flex items-center gap-3">
+            <select
+              value={selectedListing}
+              onChange={e => { setSelectedListing(e.target.value); fetchApplicants(e.target.value); }}
+              className="px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
+            >
+              <option value="">Select a job listing...</option>
+              {myListings.map(l => <option key={l.id} value={l.id}>{l.title}</option>)}
+            </select>
+          </div>
+
+          {applicantsLoading && <div className="text-center text-gray-400 py-8">Loading applicants...</div>}
+
+          {!applicantsLoading && selectedListing && applicants.length === 0 && (
+            <div className="text-center text-gray-400 py-8">No applicants for this listing.</div>
+          )}
+
+          {applicants.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-gray-200">
+                    <th className="text-left py-3 px-4 text-gray-500 font-medium">Candidate</th>
+                    <th className="text-left py-3 px-4 text-gray-500 font-medium">Application</th>
+                    <th className="text-left py-3 px-4 text-gray-500 font-medium">Round 1</th>
+                    <th className="text-left py-3 px-4 text-gray-500 font-medium">Status</th>
+                    <th className="text-right py-3 px-4"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {applicants.map(a => (
+                    <tr key={a.candidate_id} className="border-b border-gray-100 hover:bg-gray-50">
+                      <td className="py-3 px-4">
+                        <div className="font-medium text-gray-900">{a.candidate_name}</div>
+                        <div className="text-gray-500 text-xs">{a.candidate_email}</div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-700">{a.application_status}</span>
+                        {a.match_score != null && <span className="ml-2 text-xs text-gray-500">{a.match_score}% match</span>}
+                      </td>
+                      <td className="py-3 px-4">
+                        {a.r1_passed
+                          ? <span className="px-2 py-0.5 rounded-full text-xs bg-green-100 text-green-700 flex items-center gap-1 w-fit"><CheckCircle className="w-3 h-3" /> Passed</span>
+                          : <span className="px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-500">Not yet</span>}
+                      </td>
+                      <td className="py-3 px-4">
+                        {a.already_shortlisted
+                          ? <span className="px-2 py-0.5 rounded-full text-xs bg-green-100 text-green-700">Shortlisted</span>
+                          : <span className="px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-500">Not shortlisted</span>}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          onClick={() => handleShortlist(a.candidate_id)}
+                          disabled={a.already_shortlisted}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-medium ${a.already_shortlisted ? 'bg-gray-100 text-gray-400 cursor-not-allowed' : 'bg-green-600 text-white hover:bg-green-700'}`}
+                        >
+                          {a.already_shortlisted ? 'Already Shortlisted' : 'Shortlist for Viva'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeVivaTab === 'manage' && (
+        <div className="space-y-4">
+          {loading && <div className="text-center text-gray-400 py-8">Loading...</div>}
+          {!loading && shortlisted.length === 0 && (
+            <div className="text-center py-12 text-gray-400">
+              <Video className="w-10 h-10 mx-auto mb-3 opacity-30" />
+              <p>No candidates shortlisted yet. Use the &quot;Shortlist Candidates&quot; tab to add candidates.</p>
+            </div>
+          )}
+          {shortlisted.map(sl => {
+            const sess = sl.session;
+            const hasScheduleForm = scheduleForm[sl.shortlist_id] !== undefined;
+            return (
+              <div key={sl.shortlist_id} className="bg-white border border-gray-200 rounded-xl p-5">
+                <div className="flex items-start justify-between">
+                  <div>
+                    <div className="font-semibold text-gray-900">{sl.candidate_name}</div>
+                    <div className="text-sm text-gray-500">{sl.candidate_email}</div>
+                    <div className="text-xs text-gray-400 mt-1">{sl.listing_title} &middot; Shortlisted {new Date(sl.shortlisted_at).toLocaleDateString()}</div>
+                  </div>
+                  <div className="flex flex-col items-end gap-2">
+                    {!sess && (
+                      <>
+                        {!hasScheduleForm ? (
+                          <button
+                            onClick={() => setScheduleForm(prev => ({ ...prev, [sl.shortlist_id]: '' }))}
+                            className="px-3 py-1.5 bg-green-600 text-white text-sm rounded-lg hover:bg-green-700"
+                          >
+                            Schedule Interview
+                          </button>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="datetime-local"
+                              value={scheduleForm[sl.shortlist_id]}
+                              onChange={e => setScheduleForm(prev => ({ ...prev, [sl.shortlist_id]: e.target.value }))}
+                              className="text-sm border border-gray-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-green-500"
+                            />
+                            <button onClick={() => handleSchedule(sl.shortlist_id)} className="px-3 py-1.5 bg-green-600 text-white text-sm rounded-lg hover:bg-green-700">Confirm</button>
+                            <button onClick={() => setScheduleForm(prev => { const n = { ...prev }; delete n[sl.shortlist_id]; return n; })} className="px-2 py-1.5 text-sm text-gray-500 hover:text-gray-700">Cancel</button>
+                          </div>
+                        )}
+                      </>
+                    )}
+                    {sess && (
+                      <div className="flex flex-col items-end gap-2">
+                        <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[sess.status] || 'bg-gray-100 text-gray-600'}`}>
+                          {sess.status.charAt(0).toUpperCase() + sess.status.slice(1)}
+                        </span>
+                        {sess.scheduled_at && sess.status === 'scheduled' && (
+                          <span className="text-xs text-gray-500">{new Date(sess.scheduled_at).toLocaleString()}</span>
+                        )}
+                        {sess.status === 'scheduled' && (
+                          <button onClick={() => setActiveVivaSession({ session_id: sess.id, ...sl })} className="px-3 py-1.5 bg-green-600 text-white text-sm rounded-lg hover:bg-green-700">Start Interview</button>
+                        )}
+                        {sess.status === 'active' && (
+                          <button onClick={() => setActiveVivaSession({ session_id: sess.id, ...sl })} className="px-3 py-1.5 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700">Rejoin Interview</button>
+                        )}
+                        {sess.status === 'completed' && (
+                          <div className="text-right">
+                            {sess.duration_seconds != null && (
+                              <div className="text-xs text-gray-500 mb-1">Duration: {Math.round(sess.duration_seconds / 60)} min</div>
+                            )}
+                            <div className="flex items-center gap-2 justify-end">
+                              {sess.is_flagged && <span className="px-2 py-0.5 rounded-full text-xs bg-red-100 text-red-700 flex items-center gap-1"><ShieldAlert className="w-3 h-3" /> Flagged</span>}
+                              {sess.warning_count > 0 && <span className="text-xs text-amber-600">{sess.warning_count} warnings</span>}
+                              <button onClick={() => openReportPanel({ session_id: sess.id, candidate_name: sl.candidate_name, listing_title: sl.listing_title, ...sess })} className="px-3 py-1.5 bg-gray-100 text-gray-700 text-sm rounded-lg hover:bg-gray-200">View Report</button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {reportPanel && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 z-40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-2xl max-h-screen overflow-y-auto">
+            <div className="p-6 border-b border-gray-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-bold text-gray-900">Interview Report</h3>
+                <p className="text-sm text-gray-500">{reportPanel.candidate_name} &middot; {reportPanel.listing_title}</p>
+              </div>
+              <button onClick={() => setReportPanel(null)} className="p-2 text-gray-400 hover:text-gray-600"><X className="w-5 h-5" /></button>
+            </div>
+            <div className="p-6 space-y-6">
+              <div className="grid grid-cols-4 gap-3">
+                {[{ label: 'Gaze Anomalies', value: reportPanel.gaze_anomaly_count ?? 0 }, { label: 'Face Missing', value: reportPanel.face_missing_count ?? 0 }, { label: 'Screen Interrupts', value: reportPanel.screen_share_interruptions ?? 0 }, { label: 'Warnings', value: reportPanel.warning_count ?? 0 }].map(stat => (
+                  <div key={stat.label} className="bg-gray-50 rounded-xl p-3 text-center">
+                    <div className="text-2xl font-bold text-gray-900">{stat.value}</div>
+                    <div className="text-xs text-gray-500 mt-1">{stat.label}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-3">
+                <h4 className="font-semibold text-gray-900">Ratings</h4>
+                {[{ key: 'technical_rating', label: 'Technical Knowledge' }, { key: 'communication_rating', label: 'Communication' }, { key: 'problem_solving_rating', label: 'Problem Solving' }].map(r => (
+                  <div key={r.key} className="flex items-center gap-4">
+                    <span className="text-sm text-gray-700 w-44">{r.label}</span>
+                    <StarRating value={reportForm[r.key]} onChange={v => setReportForm(prev => ({ ...prev, [r.key]: v }))} />
+                  </div>
+                ))}
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">Employer Feedback</label>
+                <textarea
+                  value={reportForm.employer_feedback}
+                  onChange={e => setReportForm(prev => ({ ...prev, employer_feedback: e.target.value }))}
+                  rows={4}
+                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 resize-none"
+                  placeholder="Notes on the candidate's performance..."
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="text-sm font-medium text-gray-700">AI Summary</label>
+                  <button onClick={handleGenerateAiSummary} disabled={aiLoading} className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50">
+                    <Bot className="w-3 h-3" />{aiLoading ? 'Generating...' : 'Generate AI Summary'}
+                  </button>
+                </div>
+                {aiSummary && <div className="bg-green-50 border border-green-200 rounded-lg p-3 text-sm text-gray-700">{aiSummary}</div>}
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">Final Decision</label>
+                <div className="flex gap-3">
+                  {[{ key: 'selected', label: 'Select', color: 'green' }, { key: 'hold', label: 'Hold', color: 'yellow' }, { key: 'rejected', label: 'Reject', color: 'red' }].map(d => (
+                    <button
+                      key={d.key}
+                      onClick={() => setReportForm(prev => ({ ...prev, final_decision: d.key }))}
+                      className={`flex-1 py-2 rounded-lg text-sm font-medium border-2 transition-colors ${
+                        reportForm.final_decision === d.key
+                          ? d.color === 'green' ? 'bg-green-600 text-white border-green-600' : d.color === 'yellow' ? 'bg-yellow-500 text-white border-yellow-500' : 'bg-red-600 text-white border-red-600'
+                          : 'bg-white text-gray-700 border-gray-200 hover:border-gray-300'
+                      }`}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button onClick={() => setReportPanel(null)} className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium text-gray-700 hover:bg-gray-50">Cancel</button>
+                <button onClick={handleSaveReport} disabled={savingReport} className="flex-1 py-2.5 bg-green-600 text-white rounded-xl text-sm font-medium hover:bg-green-700 disabled:opacity-50">
+                  {savingReport ? 'Saving...' : 'Save Report'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CandidateVivaView({ currentUser, showToastMessage }) {
+  const [sessions, setSessions] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [activeSession, setActiveSession] = useState(null);
+  const [showConsent, setShowConsent] = useState(false);
+  const [pendingSession, setPendingSession] = useState(null);
+
+  useEffect(() => {
+    const fetchSessions = async () => {
+      try {
+        const { vivaApi } = await import('@/lib/api');
+        const list = await vivaApi.getSessions();
+        setSessions(list);
+      } catch (e) {
+        showToastMessage('Failed to load interview sessions', 'error');
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchSessions();
+  }, []);
+
+  const handleJoinClick = (session) => {
+    setPendingSession(session);
+    setShowConsent(true);
+  };
+
+  const handleConsentAccept = () => {
+    setShowConsent(false);
+    setActiveSession(pendingSession);
+    setPendingSession(null);
+  };
+
+  const handleConsentDecline = () => {
+    setShowConsent(false);
+    setPendingSession(null);
+  };
+
+  const formatCountdown = (scheduledAt) => {
+    const diff = new Date(scheduledAt) - new Date();
+    if (diff <= 0) return 'Starting soon';
+    const h = Math.floor(diff / 3600000);
+    const m = Math.floor((diff % 3600000) / 60000);
+    return h > 0 ? `${h}h ${m}m` : `${m}m`;
+  };
+
+  if (activeSession) {
+    return (
+      <LiveVivaRoomView
+        sessionId={activeSession.session_id}
+        currentUser={currentUser}
+        role="candidate"
+        onEnd={() => { setActiveSession(null); }}
+        showToastMessage={showToastMessage}
+      />
+    );
+  }
+
+  const statusColors = { scheduled: 'bg-blue-100 text-blue-800', active: 'bg-green-100 text-green-800', completed: 'bg-gray-100 text-gray-700' };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-2xl font-bold text-gray-900">My Interviews</h2>
+        <p className="text-gray-500 text-sm mt-1">Your Round 2 viva interview schedule</p>
+      </div>
+
+      {loading && <div className="text-center text-gray-400 py-8">Loading your interviews...</div>}
+
+      {!loading && sessions.length === 0 && (
+        <div className="text-center py-12 text-gray-400">
+          <Video className="w-10 h-10 mx-auto mb-3 opacity-30" />
+          <p>No interviews scheduled yet.</p>
+          <p className="text-sm mt-1">Complete Round 1 assessments to be shortlisted for a live viva.</p>
+        </div>
+      )}
+
+      {sessions.map(s => (
+        <div key={s.session_id} className="bg-white border border-gray-200 rounded-xl p-5">
+          <div className="flex items-start justify-between">
+            <div>
+              <div className="font-semibold text-gray-900">{s.listing_title}</div>
+              <div className="text-sm text-gray-500 mt-0.5">with {s.employer_name}</div>
+              {s.scheduled_at && (
+                <div className="text-xs text-gray-400 mt-1 flex items-center gap-1">
+                  <Clock className="w-3 h-3" />
+                  {new Date(s.scheduled_at).toLocaleString()}
+                  {s.status === 'scheduled' && (
+                    <span className="ml-2 text-blue-600 font-medium">Starts in {formatCountdown(s.scheduled_at)}</span>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="flex flex-col items-end gap-2">
+              <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[s.status] || 'bg-gray-100 text-gray-600'}`}>
+                {s.status.charAt(0).toUpperCase() + s.status.slice(1)}
+              </span>
+              {(s.status === 'active' || s.status === 'scheduled') && (
+                <button
+                  onClick={() => handleJoinClick(s)}
+                  className={`px-4 py-2 rounded-lg text-sm font-medium text-white ${s.status === 'active' ? 'bg-green-600 hover:bg-green-700' : 'bg-blue-600 hover:bg-blue-700'}`}
+                >
+                  {s.status === 'active' ? 'Join Interview' : 'Join Early'}
+                </button>
+              )}
+              {s.status === 'completed' && (
+                <div className="text-xs text-gray-500">
+                  {s.duration_seconds != null ? `Duration: ${Math.round(s.duration_seconds / 60)} min` : 'Completed'}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      ))}
+
+      {showConsent && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 z-40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md p-6 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-green-100 rounded-xl"><ShieldAlert className="w-5 h-5 text-green-700" /></div>
+              <h3 className="text-lg font-bold text-gray-900">Interview Consent</h3>
+            </div>
+            <div className="space-y-3 text-sm text-gray-700">
+              <div className="flex gap-2"><Camera className="w-4 h-4 text-gray-400 mt-0.5 shrink-0" /><span>Your <strong>camera and microphone</strong> will be active during the interview.</span></div>
+              <div className="flex gap-2"><Monitor className="w-4 h-4 text-gray-400 mt-0.5 shrink-0" /><span>Your <strong>screen</strong> will be shared with the employer.</span></div>
+              <div className="flex gap-2"><Eye className="w-4 h-4 text-gray-400 mt-0.5 shrink-0" /><span><strong>Eye-gaze patterns</strong> will be monitored to detect unusual behavior. Looking away occasionally is normal and will not be treated as cheating. Repeated anomalies may be flagged for employer review.</span></div>
+              <div className="flex gap-2"><Shield className="w-4 h-4 text-gray-400 mt-0.5 shrink-0" /><span><strong>No video or audio is recorded or retained</strong> by ApprenticeBridge.</span></div>
+              <div className="flex gap-2"><Info className="w-4 h-4 text-gray-400 mt-0.5 shrink-0" /><span>Monitoring metadata (event timestamps) is shared with the employer for review purposes.</span></div>
+            </div>
+            <div className="flex gap-3 pt-2">
+              <button onClick={handleConsentDecline} className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium text-gray-700 hover:bg-gray-50">Cancel</button>
+              <button onClick={handleConsentAccept} className="flex-1 py-2.5 bg-green-600 text-white rounded-xl text-sm font-medium hover:bg-green-700">I Consent -- Join Interview</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
