@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from app.database import Base, engine, SessionLocal
+from app.models import User, Application, Apprenticeship, CandidateProfile, CandidateSkill, ApprenticeshipSkill, ApprenticeshipCertification, Notification, Assessment, AssessmentQuestion, AssessmentAttempt, AssessmentAssignment, AssessmentViolation, AssessmentSavedAnswers, VivaShortlist, VivaSession, VivaMonitoringEvent, VivaReport  # noqa: F401
 from app.config import ALLOWED_ORIGINS, IS_DEV, STORAGE_ROOT
 from app.auth.router import router as auth_router
 from app.routers.profiles import router as profiles_router
@@ -19,6 +20,7 @@ from app.routers.completion import router as completion_router
 from app.routers.ai import router as ai_router
 from app.routers.resume_ats import router as resume_router
 from app.routers.requests import router as requests_router
+from app.routers.viva import router as viva_router
 
 app=FastAPI(title="ApprenticeBridge API",version="2.0.0",description="Apprenticeship Matching & Skill Verification Platform")
 
@@ -73,3 +75,4 @@ app.include_router(completion_router)
 app.include_router(ai_router)
 app.include_router(resume_router)
 app.include_router(requests_router)
+app.include_router(viva_router)
