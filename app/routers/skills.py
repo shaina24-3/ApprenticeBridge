@@ -15,7 +15,7 @@ def list_skills(q: str | None = None, trade: str | None = None, skill_type: str 
     if skill_type: query = query.filter(Skill.skill_type == skill_type)
     return query.order_by(Skill.name).all()
 
-@router.post("", dependencies=[Depends(require_roles("admin", "training_institute"))])
+@router.post("", dependencies=[Depends(require_roles("admin"))])
 def create_skill(data: SkillCreate, db: Session = Depends(get_db)):
     if db.query(Skill).filter(Skill.name.ilike(data.name)).first(): raise HTTPException(400, "Skill already exists")
     skill = Skill(**data.model_dump()); db.add(skill); db.commit(); db.refresh(skill); return skill

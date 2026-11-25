@@ -19,7 +19,7 @@ def list_certifications(db: Session = Depends(get_db)):
     return db.query(Certification).order_by(Certification.name).all()
 
 @router.post("")
-def create_certification(data: CertificationCreate, user: User = Depends(require_roles("admin", "training_institute")), db: Session = Depends(get_db)):
+def create_certification(data: CertificationCreate, user: User = Depends(require_roles("admin")), db: Session = Depends(get_db)):
     if db.query(Certification).filter(Certification.name.ilike(data.name)).first():
         raise HTTPException(400, "Certification already exists")
     row = Certification(name=data.name, description=data.description)

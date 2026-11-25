@@ -128,6 +128,19 @@ class NotificationOut(BaseModel):
     is_read: bool
     created_at: datetime
 
+# ─── Second Round schemas ─────────────────────────────────────────────────────
+
+class GrantSecondRoundRequest(BaseModel):
+    candidate_id: int
+    extra_attempts: int = 1          # how many extra attempts to grant
+    regenerate_exam: bool = False    # True = generate fresh questions
+    deadline: Optional[str] = None  # ISO date string, optional
+    notes: Optional[str] = None
+
+class SetEligibilityVerdictRequest(BaseModel):
+    candidate_id: int
+    verdict: str  # eligible | not_eligible | pending
+
 # ─── Viva schemas ────────────────────────────────────────────────────────────
 
 class VivaShortlistCreate(BaseModel):

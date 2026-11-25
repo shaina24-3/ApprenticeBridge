@@ -150,6 +150,13 @@ class AssessmentAssignment(Base):
     deadline: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     assigned_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
     extra_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # Second Round fields
+    second_round_assessment_id: Mapped[Optional[int]] = mapped_column(ForeignKey("assessments.id", ondelete="SET NULL"), nullable=True)
+    second_round_granted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    second_round_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Employer eligibility decision: eligible | not_eligible | pending
+    eligibility_verdict: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    eligibility_decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     __table_args__ = (UniqueConstraint("assessment_id", "candidate_id", name="uq_assessment_assignment"),)
 
 class AssessmentAttempt(Base):

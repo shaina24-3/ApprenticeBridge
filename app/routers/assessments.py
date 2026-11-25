@@ -12,6 +12,7 @@ from app.schemas import (
     AssessmentCreate, AssessmentSubmit, AssessmentAssign,
     AssessmentStart, AssessmentSaveAnswers,
     AssessmentViolationReport, AssessmentReview,
+    GrantSecondRoundRequest, SetEligibilityVerdictRequest,
 )
 from datetime import datetime
 
@@ -238,6 +239,12 @@ def employer_assessments(
                         }
                         for att in attempts
                     ],
+                    # Second round / eligibility fields
+                    "second_round_granted_at": asgn.second_round_granted_at.isoformat() if asgn.second_round_granted_at else None,
+                    "second_round_assessment_id": asgn.second_round_assessment_id,
+                    "second_round_notes":   asgn.second_round_notes,
+                    "eligibility_verdict":  asgn.eligibility_verdict,
+                    "eligibility_decided_at": asgn.eligibility_decided_at.isoformat() if asgn.eligibility_decided_at else None,
                 })
             serialized["assigned_candidates"] = assigned_info
         result.append(serialized)
@@ -911,3 +918,149 @@ def evaluate_attempt_answers(
     db.refresh(attempt)
 
     return {"score": score, "level": lvl, "correct": round(correct_sum, 2), "total": total}
+
+
+# ── Grant Second Round ────────────────────────────────────────────────────────
+
+@router.post("/{assessment_id}/grant-second-round")
+def grant_second_round(
+    assessment_id: int,
+    data: GrantSecondRoundRequest,
+    user: User = Depends(require_roles("employer", "admin")),
+    db: Session = Depends(get_db),
+):
+    """
+    Employer grants a candidate additional attempt(s) for a second round.
+    Optionally clones the assessment with fresh AI-generated questions.
+    Records the grant in the assignment row.
+    """
+    a = db.get(Assessment, assessment_id)
+    if not a:
+        raise HTTPException(404, "Assessment not found")
+    if user.role == "employer" and a.created_by != user.id:
+        raise HTTPException(403, "Not your assessment")
+
+    asgn = db.query(AssessmentAssignment).filter_by(
+        assessment_id=assessment_id, candidate_id=data.candidate_id
+    ).first()
+    if not asgn:
+        raise HTTPException(404, "Candidate is not assigned to this assessment")
+
+    target_assessment_id = assessment_id  # may be replaced below if regenerating
+
+    if data.regenerate_exam:
+        # Clone the assessment with new questions (questions replaced by AI caller on frontend)
+        # We create a new Assessment clone; questions will be populated separately via PUT
+        cloned = Assessment(
+            skill_id         = a.skill_id,
+            title            = f"{a.title} (Second Round)",
+            description      = a.description,
+            difficulty       = a.difficulty,
+            status           = "approved",
+            created_by       = user.id,
+            is_private       = True,
+            listing_id       = a.listing_id,
+            duration_minutes = a.duration_minutes,
+            max_attempts     = data.extra_attempts,
+        )
+        db.add(cloned)
+        db.flush()
+
+        # Copy original questions as a starting point (employer can edit before confirming)
+        original_qs = db.query(AssessmentQuestion).filter_by(assessment_id=assessment_id).all()
+        for q in original_qs:
+            db.add(AssessmentQuestion(
+                assessment_id  = cloned.id,
+                question_type  = q.question_type,
+                question       = q.question,
+                option_a       = q.option_a,
+                option_b       = q.option_b,
+                option_c       = q.option_c,
+                option_d       = q.option_d,
+                correct_option = q.correct_option,
+                model_answer   = q.model_answer,
+            ))
+
+        # Assign the clone to the same candidate
+        db.add(AssessmentAssignment(
+            assessment_id = cloned.id,
+            candidate_id  = data.candidate_id,
+            assigned_by   = user.id,
+            deadline      = datetime.fromisoformat(data.deadline) if data.deadline else None,
+            extra_attempts = 0,
+        ))
+
+        asgn.second_round_assessment_id = cloned.id
+        target_assessment_id = cloned.id
+    else:
+        # Reuse existing exam — just grant extra attempts
+        asgn.extra_attempts = (asgn.extra_attempts or 0) + data.extra_attempts
+        if data.deadline:
+            try:
+                asgn.deadline = datetime.fromisoformat(data.deadline)
+            except ValueError:
+                pass
+
+    asgn.second_round_granted_at = datetime.utcnow()
+    asgn.second_round_notes = data.notes or ""
+
+    # Create a notification for the candidate
+    from app.models import Notification
+    listing = db.get(Apprenticeship, a.listing_id) if a.listing_id else None
+    notif_msg = (
+        f"The employer has granted you a Second Round opportunity for "
+        f"'{a.title}'" +
+        (f" ({listing.title})" if listing else "") +
+        f". You now have {data.extra_attempts} additional attempt(s) available."
+    )
+    db.add(Notification(
+        user_id = data.candidate_id,
+        title   = "Second Round Assessment Available",
+        message = notif_msg,
+    ))
+
+    db.commit()
+
+    return {
+        "granted": True,
+        "extra_attempts_added": data.extra_attempts,
+        "target_assessment_id": target_assessment_id,
+        "regenerated": data.regenerate_exam,
+        "cloned_id": target_assessment_id if data.regenerate_exam else None,
+    }
+
+
+# ── Set eligibility verdict ───────────────────────────────────────────────────
+
+@router.patch("/{assessment_id}/eligibility")
+def set_eligibility_verdict(
+    assessment_id: int,
+    data: SetEligibilityVerdictRequest,
+    user: User = Depends(require_roles("employer", "admin")),
+    db: Session = Depends(get_db),
+):
+    """
+    Employer marks candidate as eligible / not_eligible / pending
+    after reviewing all round results.
+    """
+    a = db.get(Assessment, assessment_id)
+    if not a:
+        raise HTTPException(404, "Assessment not found")
+    if user.role == "employer" and a.created_by != user.id:
+        raise HTTPException(403, "Not your assessment")
+
+    allowed_verdicts = {"eligible", "not_eligible", "pending"}
+    if data.verdict not in allowed_verdicts:
+        raise HTTPException(400, f"verdict must be one of: {allowed_verdicts}")
+
+    asgn = db.query(AssessmentAssignment).filter_by(
+        assessment_id=assessment_id, candidate_id=data.candidate_id
+    ).first()
+    if not asgn:
+        raise HTTPException(404, "Candidate assignment not found")
+
+    asgn.eligibility_verdict    = data.verdict
+    asgn.eligibility_decided_at = datetime.utcnow()
+    db.commit()
+
+    return {"candidate_id": data.candidate_id, "eligibility_verdict": data.verdict}

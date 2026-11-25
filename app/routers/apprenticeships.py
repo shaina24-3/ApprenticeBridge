@@ -112,6 +112,27 @@ def listing_match(listing_id: int, user: User = Depends(get_current_user), db: S
     certs = db.query(ApprenticeshipCertification).filter_by(apprenticeship_id=listing.id).all()
     ccerts = db.query(CandidateCertification).filter_by(candidate_id=profile.id).all()
     result = calculate_match(profile, listing, req, cs, [x.certification_id for x in certs if x.mandatory], ccerts)
+
+    # Enrich skill_id references with human-readable names so the frontend
+    # can display them without a second round-trip.
+    skill_id_set = (
+        {s["skill_id"] for s in result.get("strong_matches", [])} |
+        {s["skill_id"] for s in result.get("partial_matches", [])} |
+        {s["skill_id"] for s in result.get("missing_skills", [])}
+    )
+    skill_name_map = {}
+    if skill_id_set:
+        from app.models import Skill as SkillModel
+        for row in db.query(SkillModel).filter(SkillModel.id.in_(skill_id_set)).all():
+            skill_name_map[row.id] = row.name
+
+    def _enrich(items):
+        return [{**item, "name": skill_name_map.get(item.get("skill_id"), f"Skill #{item.get('skill_id')}")} for item in items]
+
+    result["strong_matches"]  = _enrich(result.get("strong_matches",  []))
+    result["partial_matches"] = _enrich(result.get("partial_matches", []))
+    result["missing_skills"]  = _enrich(result.get("missing_skills",  []))
+
     return {"listing_id": listing.id, **result}
 
 @router.get("/recommended/me")

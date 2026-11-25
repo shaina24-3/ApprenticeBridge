@@ -17,3 +17,9 @@ storage/resumes/*
 app/routers/*.backup
 storage/photos/*
 venv311/
+
+# Local Neon configuration
+.neon
+
+# Local Neon configuration
+.neon

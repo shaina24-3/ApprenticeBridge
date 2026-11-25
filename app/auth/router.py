@@ -11,14 +11,14 @@ from app.models import User
 from app.schemas import RegisterRequest, LoginRequest
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
-ALLOWED_ROLES = {"candidate", "employer", "training_institute"}
+ALLOWED_ROLES = {"candidate", "employer"}
 
 # ── Email / password ─────────────────────────────────────────────────────────
 
 @router.post("/register")
 def register(data: RegisterRequest, db: Session = Depends(get_db)):
     if data.role not in ALLOWED_ROLES:
-        raise HTTPException(400, "Invalid role. Must be candidate, employer, or training_institute.")
+        raise HTTPException(400, "Invalid role. Must be candidate or employer.")
     if db.query(User).filter(User.email == data.email).first():
         raise HTTPException(400, "Email already registered")
     user = User(
@@ -103,9 +103,18 @@ def _verify_firebase_token(id_token: str) -> dict:
             if not firebase_admin._apps:
                 if sa_path and os.path.exists(sa_path):
                     cred = credentials.Certificate(sa_path)
+                    firebase_admin.initialize_app(cred)
                 else:
-                    cred = credentials.ApplicationDefault()
-                firebase_admin.initialize_app(cred)
+                    # No service account file — use project ID only.
+                    # ApplicationDefault credentials require a GCP environment
+                    # (Cloud Run, GKE, etc.) and won't work locally without
+                    # gcloud ADC configured. Pass None so the SDK skips
+                    # credential-based calls and relies on the public JWKS
+                    # endpoint for token verification, which only needs the
+                    # project ID.
+                    firebase_admin.initialize_app(
+                        options={"projectId": project_id}
+                    )
 
             decoded = firebase_auth.verify_id_token(id_token)
             return decoded
@@ -208,8 +217,8 @@ def google_login(
         "access_token",
         create_access_token(user.id, user.role),
         httponly=True,
-        secure=False,
-        samesite="lax",
+        secure=COOKIE_SECURE,
+        samesite=COOKIE_SAMESITE,
         max_age=TOKEN_MINUTES * 60,
     )
     return {

@@ -140,7 +140,7 @@ def view_shared(token: str, db: Session = Depends(get_db)):
 def review(
     evidence_id: int,
     data: EvidenceReview,
-    user: User = Depends(require_roles("training_institute", "employer", "admin")),
+    user: User = Depends(require_roles("employer", "admin")),
     db: Session = Depends(get_db),
 ):
     if data.status not in {"under_review", "approved", "rejected"}:
