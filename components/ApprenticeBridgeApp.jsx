@@ -4874,11 +4874,14 @@ function CandidateAssignedAssessmentsView({ currentUser }) {
           {!loading && !error && assigned.length > 0 && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {assigned.map(item => {
-                const attemptsLeft = item.attempts_remaining ?? 0;
-                const canAttempt   = attemptsLeft > 0 && !item.completed;
-                const retake       = item.completed && attemptsLeft > 0;
+                const attemptsLeft  = item.attempts_remaining ?? 0;
+                const canAttempt    = attemptsLeft > 0 && !item.completed;
+                const retake        = item.completed && attemptsLeft > 0;
+                const secondRoundAvailable = attemptsLeft > 0 && item.completed && (item.attempt_history || []).length >= 1;
                 return (
-                  <div key={item.assessment_id} className={`bg-white rounded-2xl p-5 border shadow-sm space-y-3 ${item.completed ? 'border-emerald-200' : 'border-slate-200/80'}`}>
+                  <div key={item.assessment_id} className={`bg-white rounded-2xl p-5 border shadow-sm space-y-3 ${
+                    secondRoundAvailable ? 'border-violet-300 ring-1 ring-violet-200' : item.completed ? 'border-emerald-200' : 'border-slate-200/80'
+                  }`}>
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
@@ -4886,6 +4889,11 @@ function CandidateAssignedAssessmentsView({ currentUser }) {
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold capitalize ${diffColor[item.difficulty] || 'bg-slate-100 text-slate-600'}`}>
                             {item.difficulty}
                           </span>
+                          {secondRoundAvailable && (
+                            <span className="px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 text-[10px] font-extrabold border border-violet-300 flex items-center gap-1">
+                              <Sparkles className="w-2.5 h-2.5" /> 2nd Round Available
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-slate-500 mt-0.5">{item.skill_name}</p>
                         {item.employer_name && (
@@ -4901,10 +4909,20 @@ function CandidateAssignedAssessmentsView({ currentUser }) {
                       }
                     </div>
 
+                    {/* Second round notification banner */}
+                    {secondRoundAvailable && (
+                      <div className="bg-violet-50 border border-violet-200 rounded-xl px-3 py-2.5 text-xs text-violet-800">
+                        <p className="font-extrabold">🎉 Second Round Opportunity Granted!</p>
+                        <p className="mt-0.5 opacity-80">The employer has given you another chance. You have <strong>{attemptsLeft}</strong> attempt{attemptsLeft !== 1 ? 's' : ''} remaining.</p>
+                      </div>
+                    )}
+
                     <div className="flex items-center gap-3 text-xs text-slate-500 flex-wrap">
                       <span>⏱ {item.duration_minutes} min</span>
                       <span>❓ {item.question_count} questions</span>
-                      <span>🔁 {attemptsLeft} attempt{attemptsLeft !== 1 ? 's' : ''} left</span>
+                      <span className={attemptsLeft === 0 ? 'text-rose-500 font-bold' : ''}>
+                        🔁 {attemptsLeft} attempt{attemptsLeft !== 1 ? 's' : ''} left
+                      </span>
                       {item.deadline && <span>📅 {formatDate(item.deadline)}</span>}
                     </div>
 
@@ -4915,13 +4933,15 @@ function CandidateAssignedAssessmentsView({ currentUser }) {
                       </div>
                     )}
 
-                    {/* Attempt history */}
-                    {(item.attempt_history || []).length > 1 && (
-                      <div className="text-[10px] text-slate-400 space-y-0.5">
+                    {/* All round history */}
+                    {(item.attempt_history || []).length > 0 && (
+                      <div className="text-[10px] text-slate-400 space-y-0.5 border-t border-slate-100 pt-2">
+                        <p className="font-bold text-slate-500 uppercase tracking-wide">Attempt History</p>
                         {item.attempt_history.map(a => (
                           <div key={a.attempt_number} className="flex items-center gap-2">
-                            <span className="font-bold">Attempt {a.attempt_number}:</span>
-                            <span>{a.score}% · {a.level}</span>
+                            <span className="font-bold w-16">Round {a.attempt_number}:</span>
+                            <span className={`font-bold ${a.score >= 50 ? 'text-emerald-600' : 'text-rose-500'}`}>{a.score}%</span>
+                            <span className="capitalize">{a.level}</span>
                             {a.is_flagged && <span className="text-amber-600 font-bold">⚠ flagged</span>}
                           </div>
                         ))}
@@ -4934,11 +4954,13 @@ function CandidateAssignedAssessmentsView({ currentUser }) {
                       className={`w-full py-2.5 rounded-xl font-bold text-xs transition-all ${
                         (!canAttempt && !retake)
                           ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                          : secondRoundAvailable
+                          ? 'bg-violet-600 hover:bg-violet-500 text-white shadow-md shadow-violet-200'
                           : retake
                           ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-md shadow-amber-200'
                           : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-200'
                       }`}>
-                      {(!canAttempt && !retake) ? `No attempts remaining` : retake ? 'Retake Assessment' : 'Start Assessment'}
+                      {(!canAttempt && !retake) ? 'No attempts remaining' : secondRoundAvailable ? 'Start Second Round →' : retake ? 'Retake Assessment' : 'Start Assessment'}
                     </button>
                   </div>
                 );
@@ -5483,6 +5505,16 @@ function AssessmentCard({ a, data, currentUser, diffColor, openEdit, handleDelet
   const [reviewing, setReviewing]         = useState({});
   const [evaluating, setEvaluating]       = useState({});
 
+  // ── Second Round modal state ──────────────────────────────────────────────
+  const [srCandidate, setSrCandidate]     = useState(null);  // candidate obj for modal
+  const [srExtraAttempts, setSrExtra]     = useState(1);
+  const [srRegenerate, setSrRegenerate]   = useState(false);
+  const [srDeadline, setSrDeadline]       = useState('');
+  const [srNotes, setSrNotes]             = useState('');
+  const [srSaving, setSrSaving]           = useState(false);
+  const [srError, setSrError]             = useState('');
+  const [settingEligibility, setSettingEligibility] = useState({});
+
   const loadApplicants = async () => {
     if (!a.listing_id) return;
     setLoadingApps(true);
@@ -5512,8 +5544,142 @@ function AssessmentCard({ a, data, currentUser, diffColor, openEdit, handleDelet
     showToastMessage('Candidate removed.');
   };
 
+  const openSecondRound = (c) => {
+    setSrCandidate(c);
+    setSrExtra(1);
+    setSrRegenerate(false);
+    setSrDeadline('');
+    setSrNotes('');
+    setSrError('');
+  };
+
+  const handleGrantSecondRound = async () => {
+    if (!srCandidate) return;
+    setSrSaving(true); setSrError('');
+    const res = await assessmentsApi.grantSecondRound(
+      a.id, srCandidate.candidate_id, srExtraAttempts, srRegenerate, srDeadline || null, srNotes || null
+    );
+    setSrSaving(false);
+    if (res.error) { setSrError(res.error); return; }
+    setSrCandidate(null);
+    showToastMessage(`Second Round granted to ${srCandidate.candidate_name}.`);
+    if (onSaved) onSaved();
+  };
+
+  const handleSetEligibility = async (candidateId, verdict) => {
+    setSettingEligibility(e => ({ ...e, [candidateId]: true }));
+    const res = await assessmentsApi.setEligibility(a.id, candidateId, verdict);
+    setSettingEligibility(e => ({ ...e, [candidateId]: false }));
+    if (res.error) { showToastMessage(res.error, 'error'); return; }
+    showToastMessage(`Eligibility set to: ${verdict.replace('_', ' ')}`);
+    if (onSaved) onSaved();
+  };
+
   return (
     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+
+      {/* ── Second Round Confirmation Modal ───────────────────────────── */}
+      {srCandidate && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-7 shadow-2xl border border-slate-100 space-y-5">
+            <div>
+              <span className="text-xs font-bold text-emerald-600 uppercase tracking-wider">Grant Second Round</span>
+              <h2 className="text-xl font-black text-slate-900 mt-1">{srCandidate.candidate_name}</h2>
+              <p className="text-xs text-slate-500 mt-0.5">{srCandidate.candidate_email}</p>
+            </div>
+
+            {/* Previous round summary */}
+            <div className="bg-slate-50 rounded-xl p-4 space-y-2 border border-slate-200">
+              <p className="text-xs font-extrabold text-slate-700">Previous Round Results</p>
+              {(srCandidate.attempt_history || []).length === 0
+                ? <p className="text-xs text-slate-400">No attempts recorded.</p>
+                : (srCandidate.attempt_history || []).map(att => (
+                  <div key={att.attempt_id} className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-700">Attempt {att.attempt_number}</span>
+                    <span className={`font-bold ${att.score >= 50 ? 'text-emerald-700' : 'text-rose-600'}`}>{att.score ?? '—'}% · {att.level}</span>
+                    {att.is_flagged && <span className="text-amber-600 font-bold">⚠ flagged</span>}
+                  </div>
+                ))
+              }
+              {srCandidate.score != null && (
+                <div className="pt-1 border-t border-slate-200 text-xs">
+                  <span className="text-slate-500">Last score: </span>
+                  <span className={`font-extrabold ${srCandidate.score >= 50 ? 'text-emerald-700' : 'text-rose-600'}`}>{srCandidate.score}%</span>
+                  <span className="text-slate-500 ml-1">({srCandidate.level})</span>
+                </div>
+              )}
+            </div>
+
+            {srError && (
+              <div className="flex items-center gap-2 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" /> {srError}
+              </div>
+            )}
+
+            {/* Options */}
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1.5">Additional Attempts</label>
+                  <input type="number" min={1} max={5} value={srExtraAttempts}
+                    onChange={e => setSrExtra(Math.max(1, Math.min(5, Number(e.target.value))))}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1.5">New Deadline (optional)</label>
+                  <input type="date" value={srDeadline} onChange={e => setSrDeadline(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                </div>
+              </div>
+
+              {/* Reuse vs Regenerate */}
+              <div className="grid grid-cols-2 gap-3">
+                <button onClick={() => setSrRegenerate(false)}
+                  className={`py-3 rounded-xl border text-xs font-bold transition-all ${!srRegenerate ? 'bg-emerald-600 text-white border-emerald-600 shadow-md shadow-emerald-200' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'}`}>
+                  <div className="flex flex-col items-center gap-1">
+                    <FileText className="w-4 h-4" />
+                    <span>Reuse Existing Exam</span>
+                    <span className="text-[10px] font-normal opacity-70">Same questions</span>
+                  </div>
+                </button>
+                <button onClick={() => setSrRegenerate(true)}
+                  className={`py-3 rounded-xl border text-xs font-bold transition-all ${srRegenerate ? 'bg-violet-600 text-white border-violet-600 shadow-md shadow-violet-200' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'}`}>
+                  <div className="flex flex-col items-center gap-1">
+                    <Sparkles className="w-4 h-4" />
+                    <span>Regenerate Exam</span>
+                    <span className="text-[10px] font-normal opacity-70">Fresh AI questions</span>
+                  </div>
+                </button>
+              </div>
+              {srRegenerate && (
+                <div className="bg-violet-50 rounded-xl p-3 border border-violet-200 text-xs text-violet-800">
+                  <p className="font-bold">Fresh exam will be generated.</p>
+                  <p className="mt-0.5 opacity-80">New questions at the same difficulty level. Previous questions will not be repeated where possible.</p>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1.5">Notes for candidate (optional)</label>
+                <textarea rows={2} value={srNotes} onChange={e => setSrNotes(e.target.value)}
+                  placeholder="e.g. Focus on the areas you found difficult in the first round…"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-none" />
+              </div>
+            </div>
+
+            <div className="flex gap-3">
+              <button onClick={() => setSrCandidate(null)}
+                className="flex-1 py-3 rounded-xl border border-slate-200 text-sm font-bold text-slate-600 hover:bg-slate-50">
+                Cancel
+              </button>
+              <button onClick={handleGrantSecondRound} disabled={srSaving}
+                className="flex-1 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm shadow-md shadow-emerald-200 disabled:opacity-60 flex items-center justify-center gap-2">
+                {srSaving && <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />}
+                Confirm & Grant
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="p-5 flex items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
@@ -5568,22 +5734,50 @@ function AssessmentCard({ a, data, currentUser, diffColor, openEdit, handleDelet
             <div>
               <p className="text-xs font-extrabold text-slate-700 mb-2">Assigned Candidates</p>
               <div className="space-y-2">
-                {(a.assigned_candidates || []).map(c => (
-                  <div key={c.candidate_id} className="flex items-center justify-between bg-white rounded-xl border border-slate-200 px-3 py-2 text-xs">
-                    <div>
-                      <span className="font-bold text-slate-900">{c.candidate_name}</span>
-                      <span className="text-slate-400 ml-1">({c.candidate_email})</span>
+                {(a.assigned_candidates || []).map(c => {
+                  const attemptsUsed = c.attempts_used || 0;
+                  const maxAllowed   = c.max_allowed || a.max_attempts || 3;
+                  const exhausted    = attemptsUsed >= maxAllowed;
+                  const sr2Granted   = !!c.second_round_granted_at;
+                  return (
+                    <div key={c.candidate_id} className="bg-white rounded-xl border border-slate-200 px-3 py-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <div>
+                          <span className="font-bold text-slate-900 text-xs">{c.candidate_name}</span>
+                          <span className="text-slate-400 text-xs ml-1">({c.candidate_email})</span>
+                        </div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {c.completed
+                            ? <span className={`text-xs font-bold ${c.score >= 50 ? 'text-emerald-700' : 'text-rose-600'}`}>{c.score}% · {c.level}</span>
+                            : <span className="text-amber-600 text-xs font-semibold">Pending</span>}
+                          {c.eligibility_verdict === 'eligible' && (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-extrabold border border-emerald-200">✓ Eligible</span>
+                          )}
+                          {c.eligibility_verdict === 'not_eligible' && (
+                            <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-extrabold border border-rose-200">✗ Not Eligible</span>
+                          )}
+                          {sr2Granted && (
+                            <span className="px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 text-[10px] font-extrabold border border-violet-200">2nd Round</span>
+                          )}
+                          <button onClick={() => handleUnassign(c.candidate_id)} className="text-rose-500 hover:text-rose-700 ml-1">
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <span className="text-[11px] text-slate-400">
+                          {attemptsUsed}/{maxAllowed} attempt{attemptsUsed !== 1 ? 's' : ''} used
+                          {exhausted && !sr2Granted && <span className="text-rose-500 font-bold ml-1">· Exhausted</span>}
+                        </span>
+                        <button
+                          onClick={() => openSecondRound(c)}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-extrabold hover:bg-emerald-100 flex items-center gap-1 transition-all">
+                          <Plus className="w-3 h-3" /> Grant Second Round
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-3">
-                      {c.completed
-                        ? <span className="text-emerald-700 font-bold">{c.score}% · {c.level}</span>
-                        : <span className="text-amber-600 font-semibold">Pending</span>}
-                      <button onClick={() => handleUnassign(c.candidate_id)} className="text-rose-500 hover:text-rose-700">
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -5680,7 +5874,7 @@ function AssessmentCard({ a, data, currentUser, diffColor, openEdit, handleDelet
                   </div>
                   {/* Grant extra attempt for completed candidates (non-flagged path) */}
                   {c.completed && c.latest_attempt_id && (
-                    <div className="pt-1">
+                    <div className="pt-1 flex items-center gap-3 flex-wrap">
                       <button
                         disabled={!!evaluating[c.latest_attempt_id]}
                         onClick={async () => {
@@ -5704,6 +5898,59 @@ function AssessmentCard({ a, data, currentUser, diffColor, openEdit, handleDelet
                         className="text-[10px] font-bold text-violet-700 hover:text-violet-900 underline disabled:opacity-50">
                         {evaluating[c.latest_attempt_id + '_eval'] ? 'Evaluating…' : 'Evaluate Answers with AI'}
                       </button>
+                    </div>
+                  )}
+
+                  {/* Attempt history comparison (shows all rounds) */}
+                  {(c.attempt_history || []).length > 1 && (
+                    <div className="pt-1 space-y-0.5 border-t border-slate-100">
+                      <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">All Round History</p>
+                      {c.attempt_history.map(att => (
+                        <div key={att.attempt_id} className="flex items-center gap-3 text-[11px]">
+                          <span className="font-bold text-slate-600 w-16">Round {att.attempt_number}</span>
+                          <span className={`font-extrabold ${att.score >= 50 ? 'text-emerald-700' : 'text-rose-600'}`}>{att.score ?? '—'}%</span>
+                          <span className="text-slate-400 capitalize">{att.level}</span>
+                          {att.is_flagged && <span className="text-amber-600 font-bold">⚠</span>}
+                          {att.employer_verdict === 'approved' && <span className="text-emerald-600 font-bold">✓</span>}
+                          {att.employer_verdict === 'rejected' && <span className="text-rose-600 font-bold">✗</span>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Eligibility decision (shown after candidate has completed at least one attempt) */}
+                  {c.completed && (
+                    <div className="pt-1 border-t border-slate-100">
+                      <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wide mb-1.5">Final Eligibility Decision</p>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          disabled={!!settingEligibility[c.candidate_id]}
+                          onClick={() => handleSetEligibility(c.candidate_id, 'eligible')}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold border transition-all ${c.eligibility_verdict === 'eligible' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'}`}>
+                          ✓ Mark Eligible
+                        </button>
+                        <button
+                          disabled={!!settingEligibility[c.candidate_id]}
+                          onClick={() => handleSetEligibility(c.candidate_id, 'not_eligible')}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold border transition-all ${c.eligibility_verdict === 'not_eligible' ? 'bg-rose-600 text-white border-rose-600' : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'}`}>
+                          ✗ Not Eligible
+                        </button>
+                        <button
+                          disabled={!!settingEligibility[c.candidate_id]}
+                          onClick={() => handleSetEligibility(c.candidate_id, 'pending')}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold border transition-all ${c.eligibility_verdict === 'pending' ? 'bg-slate-700 text-white border-slate-700' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}>
+                          Hold
+                        </button>
+                        {c.eligibility_decided_at && (
+                          <span className="text-[10px] text-slate-400">Decided {new Date(c.eligibility_decided_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span>
+                        )}
+                      </div>
+                      {/* Shortlist for viva button */}
+                      {c.eligibility_verdict === 'eligible' && (
+                        <p className="text-[10px] text-emerald-600 font-semibold mt-1.5">
+                          ✓ Candidate is eligible — shortlist them for a Live Viva from the Live Viva / Interviews tab.
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>
