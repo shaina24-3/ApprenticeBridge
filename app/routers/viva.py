@@ -16,11 +16,13 @@ from app.config import GEMINI_API_KEY, GEMINI_MODEL
 from app.database import get_db
 from app.models import (
     User, VivaShortlist, VivaSession, VivaMonitoringEvent, VivaReport,
-    Application, Apprenticeship, AssessmentAttempt,
+    Application, Apprenticeship, AssessmentAttempt, Assessment, AssessmentAssignment,
+    Notification,
 )
 from app.schemas import (
     VivaShortlistCreate, VivaScheduleCreate,
     VivaMonitoringEventCreate, VivaReportCreate, VivaReportUpdate,
+    VivaRespondRequest, VivaStatusUpdate,
 )
 
 router = APIRouter(prefix="/viva", tags=["Viva"])
@@ -390,10 +392,30 @@ def schedule_session(
         employer_id=current_user.id,
         scheduled_at=sched,
         status="scheduled",
+        duration_minutes=body.duration_minutes,
+        interview_instructions=body.interview_instructions,
+        employer_message=body.employer_message,
     )
     db.add(session)
     db.commit()
     db.refresh(session)
+    try:
+        listing = db.query(Apprenticeship).filter(Apprenticeship.id == session.listing_id).first() if session.listing_id else None
+        employer_user = db.query(User).filter(User.id == current_user.id).first()
+        sched_str = session.scheduled_at.strftime('%d %b %Y, %H:%M') if session.scheduled_at else 'TBC'
+        db.add(Notification(
+            user_id=session.candidate_id,
+            title="Round 2 Interview Invitation",
+            message=(
+                f"You have been invited for a Round 2 Live Viva interview for "
+                f"'{listing.title if listing else 'an apprenticeship'}' with "
+                f"{employer_user.name if employer_user else 'your employer'}. "
+                f"Scheduled: {sched_str}. Check My Interviews for details."
+            ),
+        ))
+        db.commit()
+    except Exception as e:
+        print(f"Warning: could not create notification: {e}")
     return {"session_id": session.id, "status": session.status, "scheduled_at": session.scheduled_at.isoformat() if session.scheduled_at else None}
 
 
@@ -410,7 +432,6 @@ def get_sessions(
     elif current_user.role == "candidate":
         sessions = db.query(VivaSession).filter(
             VivaSession.candidate_id == current_user.id,
-            VivaSession.status.in_(["scheduled", "active"]),
         ).order_by(VivaSession.scheduled_at.asc()).all()
     else:
         sessions = []
@@ -548,6 +569,11 @@ def get_listing_applicants_for_viva(
         Application.apprenticeship_id == listing_id,
     ).all()
 
+    # Find the assessment linked to this listing
+    listing_assessment = db.query(Assessment).filter(
+        Assessment.listing_id == listing_id,
+    ).first()
+
     result = []
     for app in apps:
         candidate = db.query(User).filter(User.id == app.candidate_id).first()
@@ -555,11 +581,38 @@ def get_listing_applicants_for_viva(
             VivaShortlist.listing_id == listing_id,
             VivaShortlist.candidate_id == app.candidate_id,
         ).first()
-        # Check Round 1 pass: any approved attempt on a private assessment for this listing
-        r1_pass = db.query(AssessmentAttempt).filter(
-            AssessmentAttempt.candidate_id == app.candidate_id,
-            AssessmentAttempt.score >= 50,
-        ).first()
+
+        eligibility_verdict = None
+        r1_pass = False
+        assessment_score = None
+
+        if listing_assessment:
+            asgn = db.query(AssessmentAssignment).filter(
+                AssessmentAssignment.assessment_id == listing_assessment.id,
+                AssessmentAssignment.candidate_id == app.candidate_id,
+            ).first()
+            if asgn:
+                eligibility_verdict = asgn.eligibility_verdict
+
+            best_attempt = (
+                db.query(AssessmentAttempt)
+                .filter(
+                    AssessmentAttempt.assessment_id == listing_assessment.id,
+                    AssessmentAttempt.candidate_id == app.candidate_id,
+                )
+                .order_by(AssessmentAttempt.score.desc())
+                .first()
+            )
+            if best_attempt:
+                assessment_score = best_attempt.score
+                r1_pass = best_attempt.score >= 50
+        else:
+            # No listing-linked assessment: fall back to any attempt >= 50
+            r1_attempt = db.query(AssessmentAttempt).filter(
+                AssessmentAttempt.candidate_id == app.candidate_id,
+                AssessmentAttempt.score >= 50,
+            ).first()
+            r1_pass = r1_attempt is not None
 
         result.append({
             "candidate_id": app.candidate_id,
@@ -567,9 +620,11 @@ def get_listing_applicants_for_viva(
             "candidate_email": candidate.email if candidate else "",
             "application_status": app.status,
             "match_score": app.match_score,
-            "r1_passed": r1_pass is not None,
+            "r1_passed": r1_pass,
             "already_shortlisted": already_shortlisted is not None,
             "shortlist_id": already_shortlisted.id if already_shortlisted else None,
+            "eligibility_verdict": eligibility_verdict,
+            "assessment_score": assessment_score,
         })
     return result
 
@@ -776,3 +831,80 @@ def end_session(
         s.duration_seconds = int(delta.total_seconds())
     db.commit()
     return {"ended": True, "duration_seconds": s.duration_seconds}
+
+
+# ── REST: Candidate — Accept or decline an interview invitation ───────────────
+@router.patch("/sessions/{session_id}/respond")
+def respond_to_session(
+    session_id: int,
+    body: VivaRespondRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role != "candidate":
+        raise HTTPException(403, "Candidates only")
+    s = db.query(VivaSession).filter(
+        VivaSession.id == session_id,
+        VivaSession.candidate_id == current_user.id,
+    ).first()
+    if not s:
+        raise HTTPException(404, "Session not found")
+    if body.response not in ("accepted", "declined"):
+        raise HTTPException(400, "response must be 'accepted' or 'declined'")
+    s.candidate_response = body.response
+    s.candidate_responded_at = datetime.now(timezone.utc)
+    if body.response == "declined":
+        s.status = "cancelled"
+    db.commit()
+    try:
+        candidate_user = db.query(User).filter(User.id == current_user.id).first()
+        db.add(Notification(
+            user_id=s.employer_id,
+            title="Candidate responded to interview",
+            message=f"{candidate_user.name if candidate_user else 'A candidate'} has {body.response} the Round 2 interview invitation.",
+        ))
+        db.commit()
+    except Exception as e:
+        print(f"Warning: notification error: {e}")
+    return {"responded": True, "response": body.response}
+
+
+# ── REST: Employer — Cancel or reschedule a session ───────────────────────────
+@router.patch("/sessions/{session_id}/status")
+def update_session_status(
+    session_id: int,
+    body: VivaStatusUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role not in ("employer", "admin"):
+        raise HTTPException(403, "Employers only")
+    s = db.query(VivaSession).filter(
+        VivaSession.id == session_id,
+        VivaSession.employer_id == current_user.id,
+    ).first()
+    if not s:
+        raise HTTPException(404, "Session not found or not yours")
+    if body.status == "cancelled":
+        s.status = "cancelled"
+        try:
+            db.add(Notification(
+                user_id=s.candidate_id,
+                title="Interview Cancelled",
+                message="Your Round 2 interview has been cancelled by the employer.",
+            ))
+        except Exception as e:
+            print(f"Warning: notification error: {e}")
+    elif body.status == "scheduled" and body.scheduled_at:
+        s.scheduled_at = datetime.fromisoformat(body.scheduled_at.replace("Z", "+00:00"))
+        s.candidate_response = None
+        try:
+            db.add(Notification(
+                user_id=s.candidate_id,
+                title="Interview Rescheduled",
+                message=f"Your Round 2 interview has been rescheduled to {s.scheduled_at.strftime('%d %b %Y, %H:%M')}.",
+            ))
+        except Exception as e:
+            print(f"Warning: notification error: {e}")
+    db.commit()
+    return {"updated": True, "status": s.status}

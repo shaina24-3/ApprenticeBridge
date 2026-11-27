@@ -18,6 +18,22 @@ from datetime import datetime
 
 router = APIRouter(prefix="/assessments", tags=["Assessments"])
 
+
+def _employer_can_act_on_assessment(user, a, db):
+    """Returns True if user is allowed to act on assessment `a`."""
+    if user.role != "employer":
+        return True  # admin always allowed
+    if a.created_by == user.id:
+        return True
+    if a.listing_id:
+        listing = db.query(Apprenticeship).filter(
+            Apprenticeship.id == a.listing_id,
+            Apprenticeship.employer_id == user.id,
+        ).first()
+        return listing is not None
+    return False
+
+
 ALLOWED_DIFFICULTIES = {"easy", "medium", "hard"}
 ALLOWED_Q_TYPES      = {"mcq", "short", "theory"}
 MAX_VIOLATIONS       = 3   # auto-submit on 3rd violation
@@ -532,7 +548,7 @@ def review_attempt(
     a = db.get(Assessment, assessment_id)
     if not a:
         raise HTTPException(404, "Assessment not found")
-    if user.role == "employer" and a.created_by != user.id:
+    if not _employer_can_act_on_assessment(user, a, db):
         raise HTTPException(403, "Not your assessment")
 
     attempt = db.get(AssessmentAttempt, attempt_id)
@@ -852,7 +868,7 @@ def evaluate_attempt_answers(
     a = db.get(Assessment, assessment_id)
     if not a:
         raise HTTPException(404, "Assessment not found")
-    if current_user.role == "employer" and a.created_by != current_user.id:
+    if not _employer_can_act_on_assessment(current_user, a, db):
         raise HTTPException(403, "Not your assessment")
 
     qs = db.query(AssessmentQuestion).filter_by(assessment_id=assessment_id).all()
@@ -937,7 +953,7 @@ def grant_second_round(
     a = db.get(Assessment, assessment_id)
     if not a:
         raise HTTPException(404, "Assessment not found")
-    if user.role == "employer" and a.created_by != user.id:
+    if not _employer_can_act_on_assessment(user, a, db):
         raise HTTPException(403, "Not your assessment")
 
     asgn = db.query(AssessmentAssignment).filter_by(
@@ -1046,7 +1062,7 @@ def set_eligibility_verdict(
     a = db.get(Assessment, assessment_id)
     if not a:
         raise HTTPException(404, "Assessment not found")
-    if user.role == "employer" and a.created_by != user.id:
+    if not _employer_can_act_on_assessment(user, a, db):
         raise HTTPException(403, "Not your assessment")
 
     allowed_verdicts = {"eligible", "not_eligible", "pending"}
