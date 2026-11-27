@@ -14,6 +14,7 @@ Governance principles enforced here:
 
 import os
 import json
+from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -256,6 +257,8 @@ class GenerateQuestionsRequest(BaseModel):
     mcq_count: int = Field(default=4, ge=0, le=50)
     short_count: int = Field(default=2, ge=0, le=50)
     theory_count: int = Field(default=1, ge=0, le=50)
+    job_role: Optional[str] = None
+    previously_generated: list[str] = Field(default_factory=list)
 
 
 class GenerateSummaryRequest(BaseModel):
@@ -394,11 +397,13 @@ def _deterministic_fallback_questions(
 
     # Build MCQ questions
     for i in range(mcq_count):
-        if matched_templates and i < len(matched_templates):
-            q_txt, opt_a, opt_b, opt_c, opt_d, correct = matched_templates[i % len(matched_templates)]
+        if matched_templates:
+            idx = i % len(matched_templates)
+            q_txt, opt_a, opt_b, opt_c, opt_d, correct = matched_templates[idx]
             # For repeated questions (i >= len), vary the phrasing slightly
             if i >= len(matched_templates):
-                q_txt = f"[Variant {i // len(matched_templates) + 1}] " + q_txt
+                variant_num = i // len(matched_templates) + 1
+                q_txt = f"[Variant {variant_num}] " + q_txt
             questions.append({
                 "type": "mcq",
                 "question": q_txt,
@@ -492,6 +497,27 @@ def _deterministic_fallback_questions(
     return questions
 
 
+def _deduplicate_questions(questions: list, threshold: float = 0.7) -> list:
+    """Remove questions whose normalized word-set overlap exceeds threshold."""
+    seen_words: list = []
+    unique: list = []
+    for q in questions:
+        text = q.get("question", "").lower()
+        words = set(text.split())
+        is_dup = False
+        for s in seen_words:
+            union = words | s
+            if union:
+                jaccard = len(words & s) / len(union)
+                if jaccard >= threshold:
+                    is_dup = True
+                    break
+        if not is_dup:
+            seen_words.append(words)
+            unique.append(q)
+    return unique
+
+
 @router.post("/generate-questions")
 def generate_questions(
     data: GenerateQuestionsRequest,
@@ -526,11 +552,27 @@ def generate_questions(
     if data.theory_count > 0:
         parts.append(f'{data.theory_count} theory/long answer questions (type "theory") — each with fields: question, model_answer (detailed paragraph)')
 
+    # Build job_role and previously_generated sections conditionally
+    job_role_section = (
+        f'\nJob role context: This assessment is for a "{data.job_role}" apprenticeship position. Questions must be directly relevant to this role.'
+        if data.job_role else ""
+    )
+    prev_gen_section = (
+        f'\nALREADY GENERATED QUESTIONS (do NOT repeat, rephrase, or test the same concept as these):\n'
+        + "\n".join(f"- {q}" for q in data.previously_generated[:30])
+        if data.previously_generated else ""
+    )
+
     prompt = f"""You are an expert assessment designer creating questions for an apprenticeship assessment platform.
 
 Assessment topic: "{topic}"
 Skill: "{data.skill_name}"
 Difficulty: {data.difficulty} ({difficulty_desc}){description_context}
+
+COVERAGE REQUIREMENT: Each question MUST test a DIFFERENT concept or sub-topic.
+For a topic like Python, distribute questions across: variables/data types, control flow (if/else/loops), functions and scope, data structures (lists/dicts/sets/tuples), OOP (classes, inheritance, polymorphism), error handling (try/except), file I/O, modules/libraries, algorithms/recursion, debugging/best practices.
+Do NOT generate two questions that test the same concept, even with different wording.
+Do NOT generate two questions that are semantically equivalent.{job_role_section}{prev_gen_section}
 
 Generate exactly {total} assessment questions about "{topic}". Every question MUST be specifically about "{topic}" — do NOT generate questions about unrelated topics.
 
@@ -567,6 +609,8 @@ IMPORTANT RULES:
             data.mcq_count, data.short_count, data.theory_count,
             data.assessment_title, data.assessment_description,
         )
+
+    questions = _deduplicate_questions(questions)
 
     return {
         "questions": questions,
