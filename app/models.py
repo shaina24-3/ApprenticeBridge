@@ -297,6 +297,11 @@ class VivaSession(Base):
     warning_count: Mapped[int] = mapped_column(default=0)
     is_flagged: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    duration_minutes: Mapped[Optional[int]] = mapped_column(nullable=True)
+    interview_instructions: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    employer_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    candidate_response: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)  # accepted|declined|pending
+    candidate_responded_at: Mapped[Optional[datetime]] = mapped_column(nullable=True)
 
 class VivaMonitoringEvent(Base):
     """Individual monitoring events recorded during a viva session."""

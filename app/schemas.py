@@ -151,6 +151,9 @@ class VivaShortlistCreate(BaseModel):
 class VivaScheduleCreate(BaseModel):
     shortlist_id: int
     scheduled_at: Optional[str] = None  # ISO datetime string
+    duration_minutes: Optional[int] = None
+    interview_instructions: Optional[str] = None
+    employer_message: Optional[str] = None
 
 class VivaMonitoringEventCreate(BaseModel):
     session_id: int
@@ -172,3 +175,10 @@ class VivaReportUpdate(BaseModel):
     problem_solving_rating: Optional[int] = None
     employer_feedback: Optional[str] = None
     final_decision: Optional[str] = None
+
+class VivaRespondRequest(BaseModel):
+    response: str  # accepted | declined
+
+class VivaStatusUpdate(BaseModel):
+    status: str
+    scheduled_at: Optional[str] = None
