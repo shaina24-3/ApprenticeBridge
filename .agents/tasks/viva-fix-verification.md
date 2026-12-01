@@ -1,133 +1,174 @@
-# Live Viva WebRTC Fix — Manual Verification Plan
+# Live Viva WebRTC Fix — Manual Verification Checklist
 
 ## Setup
 
-1. Start the backend:
-   ```
-   cd "c:\Users\DELL\Documents\ApprenticeBridge-Backend-PRD 2"
-   .\venv311\Scripts\uvicorn.exe app.main:app --reload --port 8000
-   ```
+Start the backend and frontend:
 
-2. Start the frontend:
-   ```
-   cd "c:\Users\DELL\Documents\ApprenticeBridge-Next 3\ApprenticeBridge-Next 3"
-   npm run dev
-   ```
+```
+# Terminal 1 — backend
+cd "c:\Users\DELL\Documents\ApprenticeBridge-Backend-PRD 2"
+.\venv311\Scripts\uvicorn.exe app.main:app --reload --port 8000
 
-3. Open two separate browser windows (or use Incognito for one to maintain separate sessions):
-   - **Session A**: Log in as the **employer** account.
-   - **Session B**: Log in as the **candidate** account.
+# Terminal 2 — frontend
+cd "c:\Users\DELL\Documents\ApprenticeBridge-Next 3\ApprenticeBridge-Next 3"
+npm run dev
+```
 
-4. The employer must have a scheduled interview with the candidate. If none exists, create one via the employer's viva management UI before testing.
+Open two browser sessions:
+- **Session A** — normal browser window, log in as the **employer** account.
+- **Session B** — incognito / private window, log in as the **candidate** account.
 
----
-
-## Test Checklist
-
-### 1 — Both participants join the same room
-
-- [ ] Employer opens the Live Viva room for session ID `N`.
-- [ ] Candidate opens the Live Viva room for the same session ID `N`.
-- [ ] In both browser consoles, verify: `[Viva] init — sessionId=N role=...`
-- [ ] In both consoles, verify: `[Viva] WebSocket opened — sessionId: N`
-- [ ] In both consoles, verify: `[Viva] WS received type= peer_joined`
-- [ ] Backend log shows: `[Viva] employer connected to room N` and `[Viva] candidate connected to room N`
-- [ ] The status bar in both UIs changes from "Connecting..." to "Server Connected" then "Room Joined".
-
-### 2 — WebRTC offer/answer exchange
-
-- [ ] Employer console shows: `[Viva] peer_joined received — employer initiating offer` and `[Viva] Creating offer (initiator=employer)`.
-- [ ] Candidate console shows: `[Viva] Received offer — setting remote description and creating answer`.
-- [ ] Employer console shows: `[Viva] Received answer — setting remote description`.
-- [ ] Both consoles show ICE candidates being processed: `[Viva] ICE candidate added immediately` or `[Viva] Buffered ICE candidate applied`.
-- [ ] Both consoles show: `[Viva] ICE connection state: connected` or `completed`.
-
-### 3 — Employer receives candidate video
-
-- [ ] Employer console shows: `[Viva] ontrack fired — kind: video`.
-- [ ] Employer console shows: `[Viva] Remote camera stream attached`.
-- [ ] Employer UI: the main video panel (labelled "Candidate") shows the candidate's live camera feed.
-- [ ] The "Waiting for candidate..." overlay disappears from the employer's main video panel.
-- [ ] The status badge in the employer UI changes to "Video Connected".
-
-### 4 — Candidate receives employer video
-
-- [ ] Candidate console shows: `[Viva] ontrack fired — kind: video`.
-- [ ] Candidate console shows: `[Viva] Remote camera stream attached`.
-- [ ] Candidate UI: the main video panel (labelled "Employer") shows the employer's live camera feed.
-- [ ] The "Waiting for employer..." overlay disappears.
-
-### 5 — Audio transmission (both directions)
-
-- [ ] Speak into the microphone on Session A (employer). Confirm audio is audible in Session B (candidate) browser.
-- [ ] Speak into the microphone on Session B (candidate). Confirm audio is audible in Session A (employer).
-- [ ] Both consoles show: `[Viva] ontrack fired — kind: audio`.
-
-### 6 — Mute/unmute and camera controls
-
-- [ ] Employer clicks the microphone button to mute. Employer console shows no audio track change errors. Candidate no longer hears audio.
-- [ ] Employer clicks again to unmute. Candidate hears audio again.
-- [ ] Candidate toggles camera off and on. The local camera preview reflects the change.
-
-### 7 — Candidate screen sharing
-
-- [ ] Candidate clicks the screen-sharing button (monitor icon).
-- [ ] Browser presents a screen-sharing permission dialog. Candidate selects a window or screen.
-- [ ] Candidate console shows: `[Viva] Screen track added to PeerConnection — triggering renegotiation offer` and `[Viva] Renegotiation offer sent after adding screen track`.
-- [ ] Employer console shows renegotiation offer received and answer sent.
-- [ ] Employer console shows: `[Viva] ontrack fired — kind: video` a second time, and `[Viva] Remote screen-share stream attached to screenShareRef (employer)`.
-- [ ] Employer UI: the "Screen" panel (small video element, labelled "Screen") shows the candidate's actual shared screen content.
-- [ ] Employer UI shows the screen panel is active (not "(stopped)").
-- [ ] When the candidate stops screen sharing (closes the browser's screen-share indicator bar), employer console shows `screen_share_stopped` control message, the employer's screen panel disappears or shows "(stopped)".
-
-### 8 — Shared interview timer
-
-- [ ] Note the time when the employer first opened the room (this sets `started_at` on the backend session).
-- [ ] After the candidate joins 30+ seconds later, verify that the candidate's timer shows approximately the same elapsed time as the employer's (within 2 seconds).
-- [ ] Both consoles show: `[Viva] Timer synced to server start time, elapsed: Xs`.
-- [ ] The `peer_joined` message payload contains `interview_start_time`.
-- [ ] Both timers count up at the same rate from the same origin.
-
-### 9 — Reconnection
-
-- [ ] Candidate refreshes the page (F5) while the interview is active.
-- [ ] Candidate console shows WebSocket reconnecting.
-- [ ] Employer UI shows "Peer disconnected" toast briefly.
-- [ ] After candidate reconnects, employer receives `peer_joined` again.
-- [ ] Employer re-initiates offer; both sides re-establish video within ~5 seconds.
-- [ ] The interview is NOT re-created as a new session. The session ID in the console is the same.
-- [ ] The candidate's timer re-syncs to the server start time (not reset to 0).
-
-### 10 — Leaving the interview
-
-- [ ] Employer clicks "End Interview". Both UIs return to the previous screen.
-- [ ] Backend log shows: `[Viva] Session N ended by employer`.
-- [ ] The candidate receives a "Interview ended" toast and is returned to the My Interviews screen.
-- [ ] Camera and microphone are released (browser permission indicator disappears).
+Both must have a scheduled `VivaSession` in the database linking this employer to this candidate. Create one through the employer's shortlist → schedule flow if needed.
 
 ---
 
-## Security and Privacy Checks
+## 1. Joining the same room
 
-- [ ] A third logged-in user attempting to open `/viva/ws/{session_id}?token=...` with a valid token for a DIFFERENT session receives close code 4001.
-- [ ] An unauthenticated user (no cookie) calling `GET /viva/ws-token/{session_id}` receives 401.
-- [ ] WebSocket messages from room N are not visible in room M (verify via backend logs — no cross-room relay).
+**Session A (employer):** Navigate to Live Viva / Interviews → select the scheduled session → click **Start Interview**.
+
+**Session B (candidate):** Navigate to My Interviews → find the same session → click **Join Early** or **Join Interview** → accept the consent dialog.
+
+**Expected:**
+- Browser console in both sessions shows `[Viva] WS URL: ws://localhost:8000/viva/ws/<id>?token=...`
+- Both show the same session ID in the URL and in the room header (`Room #<id>`).
+- Backend log prints `[Viva] employer connected to room <id>` and `[Viva] candidate connected to room <id>`.
+- Both WebSocket connections reach `readyState === OPEN` (console: `[Viva] WebSocket opened`).
 
 ---
 
-## What Was Fixed (Summary)
+## 2. WebRTC negotiation
 
-| Issue | Root Cause | Fix Applied |
-|-------|-----------|-------------|
-| RC-1 | Employer offer sent before candidate in room; dropped silently | Backend buffers `pending_offer` and `pending_ice`; flushes when second peer joins |
-| RC-1 | Employer sends offer on `ws.onopen` before peer is in room | Frontend: offer now sent only on `peer_joined` |
-| RC-2 | Screen share tracks added in `init()` before negotiation, no renegotiation | Removed screen share from `init()`; `startScreenShare` calls `addTrack` + creates new renegotiation offer |
-| RC-2 | Employer `screenShareRef` never wired to incoming screen-share stream | `ontrack` now detects second distinct stream by stream ID and routes to `screenShareRef` |
-| RC-3 | `setLocalDescription` not awaited before SDP sent | Fixed in `initiateOffer()` with proper `await` |
-| RC-4 | ICE candidates silently dropped before remote description set | `iceCandidateBuffer` ref + `flushIceCandidates()` called after every `setRemoteDescription` |
-| RC-5 | Offer/answer role guards prevented renegotiation | Removed `&& !isEmployer` from offer handler; removed `&& isEmployer` from answer handler |
-| RC-7 | `connected` state driven by `peer_joined` not WebRTC state | Replaced with granular `connStatus` string; overlay driven by actual `remoteVideoReceived` state |
-| RC-8 | Timer starts from 0 independently on each client | Timer synced from `session.started_at` on `ws.onopen` and again on `peer_joined` |
-| Backend | `peer_joined` only sent to existing peer, not to newly connected participant | Backend now also sends `peer_joined(role=peer)` back to the newly connected participant |
-| Backend | No logging | Added `logger.info` throughout signaling relay |
-| Backend | `candidate_response` missing from sessions list | Added to `get_sessions` serialization |
+**Expected console output — Session A (employer):**
+```
+[Viva] peer_joined received — employer initiating offer
+[Viva] Creating offer (initiator=employer)
+[Viva] Sending ICE candidate   (repeats several times)
+[Viva] ICE connection state: checking
+[Viva] Received answer — setting remote description
+[Viva] ICE connection state: connected
+[Viva] Peer connection state: connected
+```
+
+**Expected console output — Session B (candidate):**
+```
+[Viva] peer_joined received
+[Viva] Received offer — setting remote description and creating answer
+[Viva] ICE candidate added immediately  (or "Buffering remote ICE candidate")
+[Viva] ICE connection state: connected
+[Viva] Peer connection state: connected
+```
+
+**Expected UI:** The "Waiting for employer…" / "Waiting for candidate…" overlays disappear. Status badge changes to **Video Connected**.
+
+---
+
+## 3. Video exchange
+
+- **Session A** must show the candidate's camera in the main video panel.
+- **Session B** must show the employer's camera in the main video panel.
+- Each participant's own camera appears in the small **You** tile (bottom right).
+- Neither video panel should be black or stuck on a placeholder.
+
+---
+
+## 4. Audio exchange
+
+- Speak in Session A. Confirm the audio is audible in Session B.
+- Speak in Session B. Confirm the audio is audible in Session A.
+- Click the microphone button to mute in Session A. Confirm Session B no longer hears audio. Unmute; audio resumes.
+- Clicking mute must not close or reset the peer connection (the remote video must keep playing).
+
+---
+
+## 5. Screen sharing
+
+**In Session B (candidate):**
+- Click the **screen-share** button (monitor icon in the control bar).
+- Grant screen-share permission when the browser prompts.
+
+**Expected:**
+- Session B console: `[Viva] Screen track added to PeerConnection — triggering renegotiation offer` and `[Viva] Renegotiation offer sent after adding screen track`.
+- Session A console: `[Viva] Received offer` (renegotiation) and `[Viva] Remote screen-share stream attached to screenShareRef (employer)`.
+- **Session A** shows the candidate's screen in the **Screen** panel (bottom-right tile).
+- **Session B** shows its own screen in the **Screen** panel.
+- Status toast in Session A: "Candidate started screen sharing".
+
+**Stop sharing (close the browser share dialog or click Stop):**
+- Both sessions show a toast / message that screen sharing stopped.
+- Session A's screen panel shows `(stopped)` label.
+
+---
+
+## 6. Timer synchronisation
+
+- Note the elapsed time shown in Session A after it has been running for at least 30 seconds.
+- Open Session B at that point (candidate joins late).
+- Session B's timer must show approximately the same elapsed time (within ±2 s), not start from `00:00`.
+
+**Reconnect test:** Refresh Session B. After the page reloads and rejoins, the timer must resume from the correct server-authoritative elapsed time, not reset to zero.
+
+---
+
+## 7. Camera on/off controls
+
+- Click the camera button in Session A. Session A's local **You** tile goes black and the remote video in Session B shows a black frame.
+- Click camera on again. Both sides restore video.
+- Same test for Session B.
+- Neither action should cause a WebSocket disconnect, a WebRTC renegotiation error, or a blank status overlay.
+
+---
+
+## 8. Leaving and reconnecting
+
+**Session B:** Click **End Interview** (red button).
+- Session A shows toast "Peer disconnected" and status overlay reappears with "Waiting for candidate...".
+- Backend log: `[Viva] candidate disconnected from room <id>`.
+
+**Session B** navigates back to My Interviews and re-clicks **Join Interview**.
+- Session A's status changes back to **Video Connected** once the new WebRTC connection establishes.
+- Video appears again on both sides.
+- Timer on Session B resumes from the server elapsed time, not from zero.
+
+---
+
+## 9. Duplicate peer_joined guard (simultaneous join)
+
+Open both sessions and click their respective join buttons within 1–2 seconds of each other.
+
+**Check Session A console:** `[Viva] peer_joined received` should appear only **once** followed by `[Viva] Creating offer`. If a second `peer_joined` arrives, the console should log `[Viva] peer_joined received but offer already sent — skipping duplicate`. There must NOT be two separate `[Viva] Creating offer` entries.
+
+---
+
+## 10. Accept / Decline invitation (candidate)
+
+Create a new scheduled interview (employer side) but do not join it yet.
+
+**Session B (candidate):** Navigate to My Interviews. The session card for a session where `candidate_response` is `null` and status is `scheduled` must show **Accept** and **Decline** buttons below the status badge.
+
+- Click **Accept**. The session list refreshes, and the Accept/Decline buttons disappear (because `candidate_response` is now `'accepted'`).
+- Create another scheduled session and click **Decline**. Same behavior — buttons disappear after response.
+
+---
+
+## 11. Debug panel visibility
+
+- In development mode (`npm run dev`), the **Connection Debug** panel is visible in the interview room UI.
+- In production mode (after `npm run build && npm start`), the **Connection Debug** panel is **not rendered**.
+
+---
+
+## Pass criteria
+
+| # | Check | Pass condition |
+|---|-------|---------------|
+| 1 | Same room | Both sessions share the same room ID; backend confirms two participants |
+| 2 | WebRTC negotiation | Both consoles reach `Peer connection state: connected` |
+| 3 | Video exchange | Each side sees the other's camera feed live |
+| 4 | Audio exchange | Speech is audible across sessions; mute/unmute works |
+| 5 | Screen sharing | Employer sees candidate's shared screen; stop event propagates |
+| 6 | Timer sync | Late-joining candidate's timer matches employer's; reconnect preserves elapsed time |
+| 7 | Camera controls | Camera on/off does not break peer connection |
+| 8 | Reconnect | Reconnecting restores video and correct timer |
+| 9 | Duplicate offer guard | At most one offer is created per connection phase |
+| 10 | Accept/Decline | Buttons appear for uninvited sessions; calling the endpoint removes them |
+| 11 | Debug panel | Hidden in production build |
