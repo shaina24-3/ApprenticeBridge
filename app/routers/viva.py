@@ -4,9 +4,13 @@ WebSocket signaling + REST endpoints for scheduling, monitoring, and reporting.
 """
 import asyncio
 import json
+import logging
 import os
+import warnings
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, Query
 from sqlalchemy.orm import Session
@@ -28,8 +32,14 @@ from app.schemas import (
 router = APIRouter(prefix="/viva", tags=["Viva"])
 
 # ── In-memory WebSocket room registry ────────────────────────────────────────
-# room_id (str(session_id)) → {"employer": WebSocket | None, "candidate": WebSocket | None}
-_rooms: Dict[str, Dict[str, Optional[WebSocket]]] = {}
+# room_id (str(session_id)) → {
+#   "employer": WebSocket | None,
+#   "candidate": WebSocket | None,
+#   "pending_offer": dict | None,   # buffered offer waiting for the other peer
+#   "pending_ice": list[dict],      # buffered ICE candidates waiting for peer
+#   "interview_start_time": str | None,  # ISO string from DB
+# }
+_rooms: Dict[str, Dict] = {}
 
 
 # ── Helper: simple HMAC token for WS auth ────────────────────────────────────
@@ -37,7 +47,15 @@ import hashlib
 import hmac
 import time
 
-_WS_SECRET = os.getenv("VIVA_SIGNALING_SECRET", "viva-dev-secret-change-in-prod")
+_WS_SECRET = os.getenv("VIVA_SIGNALING_SECRET", "")
+if not _WS_SECRET:
+    _WS_SECRET = "viva-dev-secret-change-in-prod"
+    warnings.warn(
+        "VIVA_SIGNALING_SECRET is not set. Using insecure default. "
+        "Set this environment variable in production.",
+        RuntimeWarning,
+        stacklevel=1,
+    )
 
 def _make_ws_token(user_id: int, session_id: int) -> str:
     exp = int(time.time()) + 3600  # 1 hour
@@ -121,26 +139,90 @@ async def viva_signaling(
 
     await websocket.accept()
 
-    # Register in room
+    # Initialise room entry
     room_key = str(session_id)
     if room_key not in _rooms:
-        _rooms[room_key] = {"employer": None, "candidate": None}
-    _rooms[room_key][role] = websocket
+        _rooms[room_key] = {
+            "employer": None,
+            "candidate": None,
+            "pending_offer": None,
+            "pending_ice": [],
+            "interview_start_time": None,
+        }
 
-    # Mark session active on first connection
+    # Reconnection: replace old socket in room map
+    _rooms[room_key][role] = websocket
+    logger.info("[Viva] %s connected to room %s", role, room_key)
+
+    # Mark session active when employer first connects
+    db.refresh(session)
     if session.status == "scheduled" and role == "employer":
         session.status = "active"
         session.started_at = datetime.now(timezone.utc)
         db.commit()
+        db.refresh(session)
+        logger.info("[Viva] Session %s activated by employer", session_id)
 
-    # Notify peer that this side connected
+    # Store the server-authoritative start time in the room
+    if session.started_at:
+        _rooms[room_key]["interview_start_time"] = session.started_at.isoformat()
+
+    # Determine peer role
     peer_role = "candidate" if role == "employer" else "employer"
     peer_ws = _rooms[room_key].get(peer_role)
+
+    # Count how many participants are now in the room
+    participant_count = sum(1 for v in [_rooms[room_key]["employer"], _rooms[room_key]["candidate"]] if v is not None)
+
+    # Notify peer that this participant joined
     if peer_ws:
         try:
-            await peer_ws.send_text(json.dumps({"type": "peer_joined", "role": role}))
+            await peer_ws.send_text(json.dumps({
+                "type": "peer_joined",
+                "role": role,
+                "participant_count": participant_count,
+                "interview_start_time": _rooms[room_key].get("interview_start_time"),
+            }))
+            logger.info("[Viva] Sent peer_joined(%s) to %s in room %s", role, peer_role, room_key)
         except Exception:
             pass
+
+    # Also notify the joiner if the peer is already present — so the employer
+    # (regardless of who arrives second) always knows to initiate the offer.
+    if peer_ws:
+        try:
+            await websocket.send_text(json.dumps({
+                "type": "peer_joined",
+                "role": peer_role,
+                "participant_count": participant_count,
+                "interview_start_time": _rooms[room_key].get("interview_start_time"),
+            }))
+            logger.info("[Viva] Sent peer_already_present(%s) to %s in room %s", peer_role, role, room_key)
+        except Exception:
+            pass
+
+    # Flush buffered offer/ICE to the newly connected participant
+    # (only messages sent FROM the other role, i.e. from peer_role)
+    buffered_offer = _rooms[room_key].get("pending_offer")
+    if buffered_offer and buffered_offer.get("from") == peer_role:
+        try:
+            await websocket.send_text(json.dumps(buffered_offer))
+            logger.info("[Viva] Flushed buffered offer to %s in room %s", role, room_key)
+        except Exception:
+            pass
+        _rooms[room_key]["pending_offer"] = None
+
+    for ice_msg in list(_rooms[room_key].get("pending_ice", [])):
+        if ice_msg.get("from") == peer_role:
+            try:
+                await websocket.send_text(json.dumps(ice_msg))
+            except Exception:
+                pass
+    _rooms[room_key]["pending_ice"] = [
+        m for m in _rooms[room_key].get("pending_ice", [])
+        if m.get("from") != peer_role
+    ]
+    logger.info("[Viva] Flushed buffered ICE candidates to %s in room %s", role, room_key)
 
     try:
         while True:
@@ -155,12 +237,21 @@ async def viva_signaling(
             # Relay signaling messages to the other peer
             if msg_type in ("offer", "answer", "ice-candidate", "chat", "control"):
                 peer_ws = _rooms[room_key].get(peer_role)
+                msg["from"] = role
                 if peer_ws:
                     try:
-                        msg["from"] = role
                         await peer_ws.send_text(json.dumps(msg))
+                        logger.info("[Viva] Relayed %s from %s to %s in room %s", msg_type, role, peer_role, room_key)
                     except Exception:
                         pass
+                else:
+                    # Peer not yet connected — buffer offer and ICE
+                    if msg_type == "offer":
+                        _rooms[room_key]["pending_offer"] = msg
+                        logger.info("[Viva] Buffered offer from %s in room %s (peer absent)", role, room_key)
+                    elif msg_type == "ice-candidate":
+                        _rooms[room_key]["pending_ice"].append(msg)
+                        logger.info("[Viva] Buffered ICE candidate from %s in room %s (peer absent)", role, room_key)
 
             # Monitoring events — save to DB
             elif msg_type == "monitoring_event" and role == "candidate":
@@ -232,6 +323,7 @@ async def viva_signaling(
                             await peer.send_text(json.dumps({"type": "session_ended", "by": role}))
                         except Exception:
                             pass
+                logger.info("[Viva] Session %s ended by %s", session_id, role)
                 break
 
     except WebSocketDisconnect:
@@ -247,8 +339,9 @@ async def viva_signaling(
                 except Exception:
                     pass
             # Clean up room if both disconnected
-            if not any(_rooms[room_key].values()):
+            if not _rooms[room_key].get("employer") and not _rooms[room_key].get("candidate"):
                 del _rooms[room_key]
+            logger.info("[Viva] %s disconnected from room %s", role, room_key)
 
 
 # ── REST: Employer — Shortlist a candidate ────────────────────────────────────
@@ -460,6 +553,9 @@ def get_sessions(
             "started_at": s.started_at.isoformat() if s.started_at else None,
             "ended_at": s.ended_at.isoformat() if s.ended_at else None,
             "status": s.status,
+            "candidate_response": s.candidate_response if hasattr(s, 'candidate_response') else None,
+            "interview_instructions": s.interview_instructions if hasattr(s, 'interview_instructions') else None,
+            "employer_message": s.employer_message if hasattr(s, 'employer_message') else None,
             "duration_seconds": s.duration_seconds,
             "gaze_anomaly_count": s.gaze_anomaly_count,
             "face_missing_count": s.face_missing_count,
