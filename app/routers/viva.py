@@ -50,12 +50,25 @@ import time
 _WS_SECRET = os.getenv("VIVA_SIGNALING_SECRET", "")
 if not _WS_SECRET:
     _WS_SECRET = "viva-dev-secret-change-in-prod"
-    warnings.warn(
-        "VIVA_SIGNALING_SECRET is not set. Using insecure default. "
-        "Set this environment variable in production.",
-        RuntimeWarning,
-        stacklevel=1,
-    )
+    _env = os.getenv("APP_ENV", os.getenv("ENVIRONMENT", "")).lower()
+    if _env in ("production", "prod", "staging"):
+        # Hard failure in production — do not run with a known default key.
+        raise RuntimeError(
+            "VIVA_SIGNALING_SECRET is not set. "
+            "This environment variable is required in production. "
+            "Set it to a random secret before starting the server."
+        )
+    else:
+        logger.error(
+            "VIVA_SIGNALING_SECRET is not set. Using insecure development default. "
+            "Set this environment variable before deploying to production."
+        )
+        warnings.warn(
+            "VIVA_SIGNALING_SECRET is not set. Using insecure default. "
+            "Set this environment variable in production.",
+            RuntimeWarning,
+            stacklevel=1,
+        )
 
 def _make_ws_token(user_id: int, session_id: int) -> str:
     exp = int(time.time()) + 3600  # 1 hour
@@ -189,10 +202,12 @@ async def viva_signaling(
 
     # Also notify the joiner if the peer is already present — so the employer
     # (regardless of who arrives second) always knows to initiate the offer.
+    # FIX (finding 2): use a distinct type so the client can handle it without
+    # re-entering the offer path triggered by peer_joined.
     if peer_ws:
         try:
             await websocket.send_text(json.dumps({
-                "type": "peer_joined",
+                "type": "peer_already_present",
                 "role": peer_role,
                 "participant_count": participant_count,
                 "interview_start_time": _rooms[room_key].get("interview_start_time"),
