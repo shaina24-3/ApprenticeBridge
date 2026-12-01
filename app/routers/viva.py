@@ -35,7 +35,7 @@ router = APIRouter(prefix="/viva", tags=["Viva"])
 # room_id (str(session_id)) → {
 #   "employer": WebSocket | None,
 #   "candidate": WebSocket | None,
-#   "pending_offer": dict | None,   # buffered offer waiting for the other peer
+#   "pending_offers": list[dict],   # buffered offers waiting for the other peer (list to avoid clobber on renegotiation)
 #   "pending_ice": list[dict],      # buffered ICE candidates waiting for peer
 #   "interview_start_time": str | None,  # ISO string from DB
 # }
@@ -145,7 +145,7 @@ async def viva_signaling(
         _rooms[room_key] = {
             "employer": None,
             "candidate": None,
-            "pending_offer": None,
+            "pending_offers": [],
             "pending_ice": [],
             "interview_start_time": None,
         }
@@ -203,14 +203,17 @@ async def viva_signaling(
 
     # Flush buffered offer/ICE to the newly connected participant
     # (only messages sent FROM the other role, i.e. from peer_role)
-    buffered_offer = _rooms[room_key].get("pending_offer")
-    if buffered_offer and buffered_offer.get("from") == peer_role:
-        try:
-            await websocket.send_text(json.dumps(buffered_offer))
-            logger.info("[Viva] Flushed buffered offer to %s in room %s", role, room_key)
-        except Exception:
-            pass
-        _rooms[room_key]["pending_offer"] = None
+    for buffered_offer in list(_rooms[room_key].get("pending_offers", [])):
+        if buffered_offer.get("from") == peer_role:
+            try:
+                await websocket.send_text(json.dumps(buffered_offer))
+                logger.info("[Viva] Flushed buffered offer to %s in room %s", role, room_key)
+            except Exception:
+                pass
+    _rooms[room_key]["pending_offers"] = [
+        m for m in _rooms[room_key].get("pending_offers", [])
+        if m.get("from") != peer_role
+    ]
 
     for ice_msg in list(_rooms[room_key].get("pending_ice", [])):
         if ice_msg.get("from") == peer_role:
@@ -247,7 +250,7 @@ async def viva_signaling(
                 else:
                     # Peer not yet connected — buffer offer and ICE
                     if msg_type == "offer":
-                        _rooms[room_key]["pending_offer"] = msg
+                        _rooms[room_key]["pending_offers"].append(msg)
                         logger.info("[Viva] Buffered offer from %s in room %s (peer absent)", role, room_key)
                     elif msg_type == "ice-candidate":
                         _rooms[room_key]["pending_ice"].append(msg)
